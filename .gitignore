@@ -1,0 +1,60 @@
+# ==============================================================================
+# .gitignore — Cementerio Municipal de Oncativo (Rama mejora-integral-cementerio)
+# Protección estricta contra exposición de credenciales, respaldos y datos reales
+# ==============================================================================
+
+# Variables de entorno y secretos (NUNCA versionar)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*secret*
+*credentials*
+*token*
+
+# Respaldos y exportaciones de datos reales
+respaldos/
+backups/
+backup/
+datos_reales/
+exports/
+dumps/
+*.xlsx
+*.xls
+*.csv
+*.sql.gz
+*.dump
+*.bundle
+*.tar.gz
+*.zip
+*.7z
+
+# Fotografías reales del relevamiento (se gestionan en Supabase Storage privado)
+img/relevamiento_historico/*.jpg
+img/relevamiento_historico/*.jpeg
+img/relevamiento_historico/*.png
+img/relevamiento_historico/*.webp
+img/relevamiento_historico/*.heic
+fotografias_reales/
+
+# Archivos de entorno local / dependencias futuras
+node_modules/
+dist/
+build/
+.supabase/
+supabase/.temp/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+.vscode/*
+!.vscode/extensions.json
+.idea/

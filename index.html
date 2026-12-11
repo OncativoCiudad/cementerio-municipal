@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Gestión Interna - Cementerio Municipal de Oncativo</title>
+    <link rel="icon" type="image/png" href="img/emblema_oncativo.png">
+    <link rel="shortcut icon" type="image/x-icon" href="favicon.ico">
+    <link rel="apple-touch-icon" href="img/emblema_oncativo.png">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+    <!-- PANTALLA DE INICIO DE SESIÓN SEGURA (SUPABASE AUTH — SIN REGISTRO PÚBLICO) -->
+    <div id="fullscreen-login-screen" style="position: fixed; inset: 0; background: var(--bg-dark); z-index: 900; display: flex; align-items: center; justify-content: center; padding: 1.5rem;">
+        <div class="card" style="width: 100%; max-width: 440px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 16px; padding: 2.5rem; box-shadow: var(--shadow-lg);">
+            <div style="text-align: center; margin-bottom: 1.75rem;">
+                <img src="img/emblema_oncativo.png" alt="Oncativo" style="height: 64px; width: auto; margin-bottom: 1rem;" />
+                <h2 style="font-size: 1.6rem; font-weight: 800; color: var(--text-main); margin-bottom: 4px;">
+                    Oncativo <span style="font-weight: 400; color: var(--text-muted);">Ciudad</span>
+                </h2>
+                <div style="font-size: 1.1rem; font-weight: 600; color: #0284c7; margin-bottom: 0.4rem;">
+                    Cementerio Municipal
+                </div>
+                <p class="text-sm text-muted">Sistema de Gestión Interna — Acceso Autenticado</p>
+            </div>
+
+            <!-- Mensaje de estado / error de autenticación -->
+            <div id="login-feedback-box" role="alert" style="display:none; padding: 0.75rem 1rem; border-radius: 8px; margin-bottom: 1rem; font-size: 0.88rem; line-height: 1.4;"></div>
+
+            <form id="form-login-system" onsubmit="auth.onSystemLoginSubmit(event)" novalidate>
+                <div class="form-group" style="margin-bottom: 1.15rem;">
+                    <label for="login-email" style="font-weight: 600; font-size: 0.9rem; color: var(--text-main); margin-bottom: 6px; display: block;">
+                        <i class="fa-solid fa-envelope" style="color: #0284c7; margin-right: 6px;"></i> Correo electrónico:
+                    </label>
+                    <input type="email" id="login-email" name="email" autocomplete="email" class="form-control" placeholder="operador@oncativo.gob.ar" required style="width: 100%; padding: 12px 14px; font-size: 1rem; border-radius: 8px;">
+                </div>
+
+                <div class="form-group" style="margin-bottom: 1.25rem;">
+                    <label for="login-password" style="font-weight: 600; font-size: 0.9rem; color: var(--text-main); margin-bottom: 6px; display: block;">
+                        <i class="fa-solid fa-lock" style="color: #0284c7; margin-right: 6px;"></i> Contraseña:
+                    </label>
+                    <div style="position: relative; display: flex; align-items: center;">
+                        <input type="password" id="login-password" name="password" autocomplete="current-password" class="form-control" placeholder="Ingresá tu contraseña..." required style="width: 100%; padding: 12px 42px 12px 14px; font-size: 1rem; border-radius: 8px;">
+                        <button type="button" onclick="auth.togglePasswordVisibility('login-password', this)" style="position: absolute; right: 12px; background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 4px; display: flex; align-items: center;" title="Mostrar / Ocultar contraseña">
+                            <i class="fa-solid fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <button type="submit" id="login-submit-btn" class="btn btn-primary btn-block" style="width: 100%; padding: 14px; font-size: 1.02rem; font-weight: 700; border-radius: 8px; background: #0284c7; border: none; cursor: pointer;">
+                    <i class="fa-solid fa-right-to-bracket" style="margin-right: 8px;"></i> Iniciar Sesión
+                </button>
+            </form>
+
+            <div style="margin-top: 1.1rem; text-align: center;">
+                <button type="button" onclick="auth.showRecoveryModal()" style="background: none; border: none; color: #38bdf8; cursor: pointer; font-size: 0.86rem; text-decoration: underline;">
+                    ¿Olvidaste tu contraseña?
+                </button>
+            </div>
+
+            <div style="margin-top: 1.25rem; text-align: center; border-top: 1px solid var(--border-color); padding-top: 0.9rem;">
+                <small class="text-muted" style="font-size: 0.8rem; display:block;">
+                    <i class="fa-solid fa-shield-halved" style="color:#10b981;"></i>
+                    Acceso exclusivo para personal municipal habilitado (sin registro público).
+                </small>
+            </div>
+        </div>
+    </div>
+
+    <!-- BARRA SUPERIOR (OCULTA HASTA AUTENTICACIÓN VERIFICADA) -->
+    <header class="navbar" style="display: none;">
+        <div class="navbar-brand">
+            <div class="brand-logo-container" style="display:flex; align-items:center; gap:12px;">
+                <img src="img/emblema_oncativo.png" alt="Oncativo" style="height: 44px; width: auto; object-fit: contain; display: block;" />
+                <div class="brand-text" style="display:flex; align-items:center; gap:12px;">
+                    <h1 style="font-size: 1.35rem; font-weight: 800; color: var(--text-main); white-space: nowrap; margin: 0; display:flex; align-items:center; gap:6px;">
+                        Oncativo <span style="font-weight: 500; font-size: 1.15rem; color: var(--text-muted);">Ciudad</span>
+                    </h1>
+                    <span style="border-left: 2px solid var(--border-color); height: 22px; display: inline-block;"></span>
+                    <span style="font-size: 1.2rem; font-weight: 600; color: var(--text-main); white-space: nowrap;">Cementerio</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="navbar-actions" style="display:flex; align-items:center; gap:12px;">
+            <!-- Estado de conexión Supabase -->
+            <div class="sync-status-badge" id="cloud-sync-badge" title="Estado de conexión con Supabase">
+                <span class="pulse-dot yellow"></span>
+                <i class="fa-solid fa-database"></i>
+                <span class="sync-text">Supabase: Verificando...</span>
+            </div>
+
+            <!-- Alternador de tema -->
+            <button class="btn-icon" id="theme-toggle-btn" title="Cambiar Tema (Modo Oscuro / Claro)">
+                <i class="fa-solid fa-moon" style="font-size: 1rem; color: #f5b800;"></i>
+            </button>
+
+            <!-- Perfil activo (rol autoritativo desde PostgreSQL) -->
+            <div class="user-badge" id="user-profile-btn" onclick="auth.showAuthModal()" style="cursor:pointer;" title="Sesión y seguridad">
+                <i class="fa-solid fa-user-shield"></i>
+                <div class="user-info">
+                    <span id="current-operator-name">Sin sesión</span>
+                    <small id="current-operator-role">—</small>
+                </div>
+            </div>
+
+            <button class="btn btn-outline btn-sm" onclick="auth.logout()" title="Cerrar Sesión" style="border-color: rgba(239,68,68,0.5); color: #f87171; background: rgba(239,68,68,0.1); font-weight:600; padding: 7px 14px; border-radius: 8px;">
+                <i class="fa-solid fa-right-from-bracket"></i> Salir
+            </button>
+        </div>
+    </header>
+
+    <!-- LAYOUT PRINCIPAL (OCULTO HASTA AUTENTICACIÓN VERIFICADA) -->
+    <div id="main-layout" class="main-layout" style="display: none;">
+        <div class="workspace">
+            <aside class="sidebar">
+                <nav class="nav-menu">
+                    <button class="nav-item active" data-tab="conexion">
+                        <i class="fa-solid fa-shield-halved"></i>
+                        <span>Estado y Seguridad</span>
+                    </button>
+                    <button class="nav-item" data-tab="plano" title="En migración (Etapa 4.2+)">
+                        <i class="fa-solid fa-map-location-dot"></i>
+                        <span>Plano Interactivo</span>
+                        <span class="badge">Etapa 4.2</span>
+                    </button>
+                    <button class="nav-item" data-tab="panteones" title="En migración (Etapa 4.2+)">
+                        <i class="fa-solid fa-monument"></i>
+                        <span>Panteones y Nichos</span>
+                        <span class="badge">Etapa 4.2</span>
+                    </button>
+                    <button class="nav-item" data-tab="cuerpos" title="En migración (Etapa 4.2+)">
+                        <i class="fa-solid fa-box-archive"></i>
+                        <span>Gestión de Restos</span>
+                        <span class="badge">Etapa 4.2</span>
+                    </button>
+                    <button class="nav-item" data-tab="alquileres" title="En migración (Etapa 4.2+)">
+                        <i class="fa-solid fa-clock"></i>
+                        <span>Alquileres y Vencimientos</span>
+                        <span class="badge">Etapa 4.2</span>
+                    </button>
+                    <button class="nav-item" data-tab="historico" title="En migración (Etapa 4.2+)">
+                        <i class="fa-solid fa-landmark-dome"></i>
+                        <span>Relevamiento C1, C2, C3</span>
+                        <span class="badge">Etapa 4.2</span>
+                    </button>
+                    <button class="nav-item" data-tab="inconsistencias" data-requires-role="operador" title="En migración (Etapa 4.2+)">
+                        <i class="fa-solid fa-list-check"></i>
+                        <span>Inconsistencias ETL</span>
+                        <span class="badge">Etapa 4.2</span>
+                    </button>
+                    <button class="nav-item" data-tab="auditoria" data-requires-role="administrador" title="Solo Administrador">
+                        <i class="fa-solid fa-file-shield"></i>
+                        <span>Auditoría y Usuarios</span>
+                        <span class="badge">Admin</span>
+                    </button>
+                    <button class="nav-item" onclick="auth.logout()" style="color:#ef4444; border-top: 1px solid var(--border-color); margin-top: 10px; padding-top: 12px;">
+                        <i class="fa-solid fa-right-from-bracket" style="color:#ef4444;"></i>
+                        <span>Cerrar Sesión</span>
+                    </button>
+                </nav>
+
+                <div class="sidebar-footer">
+                    <div class="stat-card">
+                        <div class="stat-icon green"><i class="fa-solid fa-database"></i></div>
+                        <div class="stat-details">
+                            <span class="stat-label">Unidades en Supabase</span>
+                            <strong id="stat-unidades">—</strong>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon" style="background: rgba(139,92,246,0.18); color:#a78bfa;"><i class="fa-solid fa-images"></i></div>
+                        <div class="stat-details">
+                            <span class="stat-label">Fotos en Storage Privado</span>
+                            <strong id="stat-fotos">—</strong>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+
+            <main class="content-area">
+                <!-- PESTAÑA ACTIVA ETAPA 4.1: ESTADO DE CONEXIÓN, ROLES Y STORAGE PRIVADO -->
+                <section id="tab-conexion" class="tab-content active">
+                    <div class="pane-header">
+                        <div class="pane-title">
+                            <h2><i class="fa-solid fa-shield-halved" style="color:#0284c7;"></i> Conexión Exclusiva con Supabase — Etapa 4.1</h2>
+                            <p>Autenticación real, verificación de permisos por RLS en PostgreSQL y acceso firmado a Storage privado.</p>
+                        </div>
+                        <div class="pane-controls">
+                            <button type="button" class="btn btn-primary btn-sm" onclick="ui.loadAuthenticatedSummary(true)">
+                                <i class="fa-solid fa-arrows-rotate"></i> Verificar Conexión
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Tarjeta de sesión y rol autoritativo -->
+                    <div class="card mb-4" style="margin-bottom: 1.25rem;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:0.65rem;">
+                            <h3 style="margin:0;"><i class="fa-solid fa-id-badge" style="color:#10b981;"></i> Sesión Verificada por Servidor</h3>
+                            <span id="panel-role-badge" class="tag-status green">—</span>
+                        </div>
+                        <p id="panel-user-summary" style="font-weight:600; margin-bottom:0.35rem;">—</p>
+                        <p id="panel-permissions-summary" class="text-sm text-muted" style="margin-bottom:0.75rem;">—</p>
+                        <div id="db-connectivity-status" class="text-sm">Esperando verificación...</div>
+                    </div>
+
+                    <!-- Conteos livianos HEAD (cero descarga masiva) -->
+                    <div class="cards-grid" style="margin-bottom: 1.25rem;">
+                        <div class="card">
+                            <small class="text-muted">Unidades Funerarias</small>
+                            <div id="kpi-unidades" class="metric-val">—</div>
+                            <small class="text-muted">Consulta HEAD paginable</small>
+                        </div>
+                        <div class="card">
+                            <small class="text-muted">Fallecidos Registrados</small>
+                            <div id="kpi-fallecidos" class="metric-val">—</div>
+                            <small class="text-muted">PostgreSQL + RLS</small>
+                        </div>
+                        <div class="card">
+                            <small class="text-muted">Relevamiento Histórico (C1–C3)</small>
+                            <div id="kpi-historico" class="metric-val">—</div>
+                            <small class="text-muted">Módulo patrimonial</small>
+                        </div>
+                        <div class="card">
+                            <small class="text-muted">Fotografías en Storage Privado</small>
+                            <div id="kpi-fotos" class="metric-val">—</div>
+                            <small class="text-muted">Bucket cementerio-fotos</small>
+                        </div>
+                        <div class="card">
+                            <small class="text-muted">Inconsistencias ETL</small>
+                            <div id="kpi-inconsistencias" class="metric-val">—</div>
+                            <small class="text-muted">Solo Operador / Admin</small>
+                        </div>
+                        <div class="card">
+                            <small class="text-muted">Eventos de Auditoría</small>
+                            <div id="kpi-auditoria" class="metric-val">—</div>
+                            <small class="text-muted">Solo Administrador (RLS)</small>
+                        </div>
+                    </div>
+
+                    <!-- Prueba controlada de URL firmada (miniatura WebP + original bajo demanda) -->
+                    <div class="card">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:0.85rem;">
+                            <div>
+                                <h3 style="margin:0;"><i class="fa-solid fa-lock" style="color:#8b5cf6;"></i> Verificación de Storage Privado (URLs Firmadas)</h3>
+                                <p class="text-sm text-muted">Solicita 1 miniatura WebP temporal (TTL 180 s) bajo demanda; el original JPEG solo se solicita al abrirlo.</p>
+                            </div>
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="ui.testPrivateStorageThumbnail()">
+                                <i class="fa-solid fa-image"></i> Probar Miniatura Privada
+                            </button>
+                        </div>
+                        <div id="storage-test-preview">
+                            <p class="text-muted text-sm">Presioná el botón para solicitar una URL firmada temporal (miniatura WebP) desde Supabase Storage privado.</p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- MÓDULOS EN TRANSICIÓN (DESHABILITADOS EN ETAPA 4.1 PARA EVITAR MOSTRAR DATOS LEGADOS) -->
+                <section id="tab-plano" class="tab-content" style="display:none;">
+                    <div class="card text-center" style="padding:3rem;">
+                        <i class="fa-solid fa-map-location-dot" style="font-size:2.5rem; color:#38bdf8; margin-bottom:1rem;"></i>
+                        <h3>Plano Interactivo — En migración a Supabase (Etapa 4.2)</h3>
+                        <p class="text-muted mt-3">Este módulo se encuentra deshabilitado temporalmente en la rama de desarrollo para evitar mostrar datos antiguos de Google Sheets o localStorage. Se habilitará conectado a PostgreSQL con los 30 grupos reales.</p>
+                    </div>
+                </section>
+
+                <section id="tab-panteones" class="tab-content" style="display:none;">
+                    <div class="card text-center" style="padding:3rem;">
+                        <i class="fa-solid fa-monument" style="font-size:2.5rem; color:#84cc16; margin-bottom:1rem;"></i>
+                        <h3>Panteones y Nichos — En migración a Supabase (Etapa 4.2)</h3>
+                        <p class="text-muted mt-3">Deshabilitado en Etapa 4.1. Se habilitará con consultas paginadas desde <code>unidades_funerarias</code> y <code>titulares</code> en PostgreSQL.</p>
+                    </div>
+                </section>
+
+                <section id="tab-cuerpos" class="tab-content" style="display:none;">
+                    <div class="card text-center" style="padding:3rem;">
+                        <i class="fa-solid fa-box-archive" style="font-size:2.5rem; color:#f59e0b; margin-bottom:1rem;"></i>
+                        <h3>Gestión de Restos y Movimientos — En migración a Supabase (Etapa 4.2)</h3>
+                        <p class="text-muted mt-3">Deshabilitado en Etapa 4.1. Operará con la función transaccional ACID <code>registrar_movimiento_fallecido</code> en PostgreSQL.</p>
+                    </div>
+                </section>
+
+                <section id="tab-alquileres" class="tab-content" style="display:none;">
+                    <div class="card text-center" style="padding:3rem;">
+                        <i class="fa-solid fa-clock" style="font-size:2.5rem; color:#f97316; margin-bottom:1rem;"></i>
+                        <h3>Alquileres y Vencimientos — En migración a Supabase (Etapa 4.2)</h3>
+                        <p class="text-muted mt-3">Deshabilitado en Etapa 4.1. Utilizará <code>v_unidades_resumen_ocupacion</code> y <code>concesiones_renovaciones</code> con teléfonos recuperados.</p>
+                    </div>
+                </section>
+
+                <section id="tab-historico" class="tab-content" style="display:none;">
+                    <div class="card text-center" style="padding:3rem;">
+                        <i class="fa-solid fa-landmark-dome" style="font-size:2.5rem; color:#8b5cf6; margin-bottom:1rem;"></i>
+                        <h3>Relevamiento Histórico C1, C2, C3 — En migración a Supabase (Etapa 4.2)</h3>
+                        <p class="text-muted mt-3">Deshabilitado en Etapa 4.1. Mostrará las 368 fichas y 325 miniaturas WebP mediante URLs firmadas desde Storage privado.</p>
+                    </div>
+                </section>
+
+                <section id="tab-inconsistencias" class="tab-content" style="display:none;">
+                    <div class="card text-center" style="padding:3rem;">
+                        <i class="fa-solid fa-list-check" style="font-size:2.5rem; color:#f59e0b; margin-bottom:1rem;"></i>
+                        <h3>Revisión de Inconsistencias ETL — En migración (Etapa 4.2)</h3>
+                        <p class="text-muted mt-3">Acceso habilitado solo para Operador y Administrador (protegido por RLS en <code>importaciones_inconsistencias</code>).</p>
+                    </div>
+                </section>
+
+                <section id="tab-auditoria" class="tab-content" style="display:none;">
+                    <div class="card text-center" style="padding:3rem;">
+                        <i class="fa-solid fa-file-shield" style="font-size:2.5rem; color:#10b981; margin-bottom:1rem;"></i>
+                        <h3>Auditoría Inmutable y Administración de Usuarios — Solo Administrador</h3>
+                        <p class="text-muted mt-3">Acceso restringido exclusivamente al rol <code>administrador</code> mediante políticas RLS sobre <code>auditoria_operaciones</code> y <code>usuarios_perfiles</code>.</p>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <!-- MODAL: GESTIÓN DE SESIÓN -->
+    <div id="modal-auth" class="modal-backdrop hidden">
+        <div class="modal-content modal-sm" style="max-width: 420px;">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-user-shield"></i> Sesión Activa</h3>
+                <button class="btn-close" onclick="ui.closeModals()">&times;</button>
+            </div>
+            <div class="modal-body text-center">
+                <p style="margin-bottom: 0.5rem;"><strong id="modal-session-user">—</strong></p>
+                <p style="margin-bottom: 1.25rem;">Rol verificado: <span id="modal-session-role" class="tag-status green">—</span></p>
+                <div style="display:flex; flex-direction:column; gap:0.75rem;">
+                    <button class="btn btn-primary btn-block" onclick="ui.closeModals(); auth.showSetNewPasswordModal();">
+                        <i class="fa-solid fa-key"></i> Cambiar Mi Contraseña
+                    </button>
+                    <button class="btn btn-danger btn-block" onclick="auth.logout();">
+                        <i class="fa-solid fa-right-from-bracket"></i> Cerrar Sesión
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: RECUPERACIÓN CONTROLADA DE CONTRASEÑA -->
+    <div id="modal-password-recovery" class="modal-backdrop hidden">
+        <div class="modal-content modal-sm" style="max-width: 440px;">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-envelope-circle-check"></i> Recuperar Contraseña</h3>
+                <button class="btn-close" onclick="ui.closeModals()">&times;</button>
+            </div>
+            <form onsubmit="auth.onPasswordRecoverySubmit(event)">
+                <div class="modal-body">
+                    <p class="text-sm text-muted" style="margin-bottom:1rem;">
+                        Ingresá tu correo institucional habilitado. Supabase Auth enviará un enlace seguro de un solo uso para restablecer tu contraseña.
+                    </p>
+                    <div class="form-group">
+                        <label for="recovery-email-input">Correo electrónico:</label>
+                        <input type="email" id="recovery-email-input" required placeholder="operador@oncativo.gob.ar">
+                    </div>
+                    <p id="recovery-feedback-box" class="text-sm" style="display:none; margin-top:0.5rem;"></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="ui.closeModals()">Cerrar</button>
+                    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-paper-plane"></i> Enviar Enlace</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL: ACTUALIZAR CONTRASEÑA (TRAS RECOVERY O DESDE SESIÓN ACTIVA) -->
+    <div id="modal-change-password" class="modal-backdrop hidden">
+        <div class="modal-content modal-sm" style="max-width: 440px;">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-key"></i> Nueva Contraseña</h3>
+                <button class="btn-close" onclick="ui.closeModals()">&times;</button>
+            </div>
+            <form onsubmit="auth.onUpdatePasswordSubmit(event)">
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="new-password-input">Nueva contraseña (mínimo 10 caracteres):</label>
+                        <input type="password" id="new-password-input" minlength="10" required autocomplete="new-password">
+                    </div>
+                    <div class="form-group">
+                        <label for="new-password-confirm-input">Confirmar nueva contraseña:</label>
+                        <input type="password" id="new-password-confirm-input" minlength="10" required autocomplete="new-password">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="ui.closeModals()">Cancelar</button>
+                    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- SDK Oficial de Supabase v2 (sin claves privilegiadas, sin Google Sheets ni GViz) -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+    <script src="js/supabaseConfig.js?v=4.1"></script>
+    <script src="js/supabaseClient.js?v=4.1"></script>
+    <script src="js/storageService.js?v=4.1"></script>
+    <script src="js/auth.js?v=4.1"></script>
+    <script src="js/app.js?v=4.1"></script>
+</body>
+</html>
