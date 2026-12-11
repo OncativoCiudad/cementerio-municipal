@@ -308,54 +308,40 @@ class PadronManager {
             </td></tr>`;
         }
 
-        const filters = [];
-        if (this.state.categoria) {
-            filters.push({ column: 'categoria_normalizada', op: 'eq', value: this.state.categoria });
-        }
-        if (this.state.sectorCodigo) {
-            filters.push({ column: 'sector_codigo', op: 'eq', value: this.state.sectorCodigo });
-        }
-        if (this.state.grupoCodigo) {
-            filters.push({ column: 'grupo_codigo', op: 'eq', value: this.state.grupoCodigo });
-        }
-        if (this.state.estadoVencimiento) {
-            filters.push({ column: 'estado_vencimiento_calculado', op: 'eq', value: this.state.estadoVencimiento });
-        }
-        if (this.state.soloRevision) {
-            filters.push({ column: 'requiere_revision', op: 'eq', value: true });
-        }
-
-        let orFilter = null;
         const cleanSearch = window.supabaseGateway.sanitizeFilterValue(this.state.search);
-        if (cleanSearch && this.state.searchScope === 'unidad') {
-            const pat = `%${cleanSearch}%`;
-            orFilter = `numero_original.ilike.${pat},codigo_interno.ilike.${pat},calle_original.ilike.${pat},zona_original.ilike.${pat},grupo_codigo.ilike.${pat}`;
-        }
+        const searchTerm = (cleanSearch && this.state.searchScope === 'unidad') ? cleanSearch : null;
+        const size = Math.min(Math.max(parseInt(this.state.pageSize || 25, 10), 1), 100);
+        const safePage = Math.max(parseInt(this.state.page || 1, 10), 1);
+        const offset = (safePage - 1) * size;
 
         try {
-            const pageRes = await window.supabaseGateway.queryPaginated('v_unidades_resumen_ocupacion', {
-                select: [
-                    'unidad_id', 'codigo_interno', 'numero_original',
-                    'categoria_normalizada', 'categoria_original',
-                    'sector_codigo', 'sector_nombre', 'grupo_codigo', 'numero_grupo',
-                    'zona_original', 'calle_original', 'fila_original', 'nivel_planta',
-                    'capacidad_fisica', 'capacidad_verificada', 'estado_disponibilidad',
-                    'fallecidos_activos', 'regimen_normalizado', 'fecha_vencimiento',
-                    'fecha_vencimiento_original', 'estado_vencimiento_calculado', 'requiere_revision'
-                ].join(', '),
-                page: this.state.page,
-                pageSize: this.state.pageSize,
-                filters,
-                orFilter,
-                orderBy: this.state.orderBy,
-                ascending: this.state.ascending,
-                dedupeKey: `padron:p${this.state.page}:s${this.state.pageSize}:${this.state.categoria}:${this.state.sectorCodigo}:${this.state.grupoCodigo}:${this.state.estadoVencimiento}:${this.state.soloRevision}:${this.state.orderBy}:${this.state.ascending}:${cleanSearch}`
-            });
+            const rpcRes = await window.supabaseGateway.execute(
+                (client) => client.rpc('buscar_unidades_unaccent', {
+                    p_termino: searchTerm,
+                    p_categoria: this.state.categoria || null,
+                    p_sector_codigo: this.state.sectorCodigo || null,
+                    p_grupo_codigo: this.state.grupoCodigo || null,
+                    p_estado_vencimiento: this.state.estadoVencimiento || null,
+                    p_solo_revision: Boolean(this.state.soloRevision),
+                    p_order_by: this.state.orderBy || 'numero_original',
+                    p_ascending: Boolean(this.state.ascending),
+                    p_limit: size,
+                    p_offset: offset
+                }),
+                {
+                    dedupeKey: `padron_rpc:p${safePage}:s${size}:${this.state.categoria}:${this.state.sectorCodigo}:${this.state.grupoCodigo}:${this.state.estadoVencimiento}:${this.state.soloRevision}:${this.state.orderBy}:${this.state.ascending}:${searchTerm || ''}`,
+                    requireAuth: true
+                }
+            );
 
-            this.currentRows = pageRes.rows;
-            this.state.total = pageRes.total;
-            this.state.totalPages = pageRes.totalPages;
-            this.state.page = Math.min(pageRes.page, pageRes.totalPages);
+            const rows = rpcRes.data || [];
+            const total = rows.length > 0 ? Number(rows[0].total_count || 0) : 0;
+            const totalPages = Math.max(1, Math.ceil(total / size));
+
+            this.currentRows = rows;
+            this.state.total = total;
+            this.state.totalPages = totalPages;
+            this.state.page = Math.min(safePage, totalPages);
 
             // Enriquecer titulares vigentes ÚNICAMENTE para las <= pageSize filas visibles (1 consulta batch)
             await this._loadTitularesForVisibleUnits(this.currentRows.map((r) => r.unidad_id));
@@ -364,15 +350,15 @@ class PadronManager {
             this._renderPaginationControls();
 
             if (statusEl) {
-                statusEl.textContent = `${pageRes.total.toLocaleString('es-AR')} unidades coincidentes en PostgreSQL`;
+                statusEl.textContent = `${total.toLocaleString('es-AR')} unidades coincidentes en PostgreSQL`;
             }
             if (infoEl) {
-                if (pageRes.total === 0) {
+                if (total === 0) {
                     infoEl.textContent = 'Sin resultados para los filtros seleccionados';
                 } else {
-                    const start = (this.state.page - 1) * this.state.pageSize + 1;
-                    const end = Math.min(this.state.page * this.state.pageSize, pageRes.total);
-                    infoEl.textContent = `Mostrando ${start.toLocaleString('es-AR')}–${end.toLocaleString('es-AR')} de ${pageRes.total.toLocaleString('es-AR')} unidades (Página ${this.state.page} de ${this.state.totalPages})`;
+                    const start = (this.state.page - 1) * size + 1;
+                    const end = Math.min(this.state.page * size, total);
+                    infoEl.textContent = `Mostrando ${start.toLocaleString('es-AR')}–${end.toLocaleString('es-AR')} de ${total.toLocaleString('es-AR')} unidades (Página ${this.state.page} de ${totalPages})`;
                 }
             }
         } catch (err) {
@@ -519,60 +505,36 @@ class PadronManager {
         if (!container) return;
 
         container.innerHTML = `<div class="card text-center" style="padding:2rem;">
-            <i class="fa-solid fa-spinner fa-spin"></i> Buscando "${this.esc(cleanTerm)}" en PostgreSQL (índices GIN pg_trgm)...
+            <i class="fa-solid fa-spinner fa-spin"></i> Buscando "${this.esc(cleanTerm)}" en PostgreSQL (insensible a mayúsculas y acentos)...
         </div>`;
 
-        const pat = `%${cleanTerm}%`;
-        const limit = scope === 'todo' ? 12 : 30;
-        const gw = window.supabaseGateway;
+        const pageSize = scope === 'todo' ? 15 : 25;
+        this._unifiedState = {
+            term: cleanTerm,
+            scope,
+            pageSize,
+            unidades: { rows: [], total: 0 },
+            titulares: { rows: [], total: 0 },
+            fallecidos: { rows: [], total: 0 }
+        };
 
         try {
-            const tasks = {
-                unidades: (scope === 'todo' || scope === 'unidad')
-                    ? gw.execute(
-                        (client) => client
-                            .from('v_unidades_resumen_ocupacion')
-                            .select('unidad_id, codigo_interno, numero_original, categoria_normalizada, sector_nombre, grupo_codigo, zona_original, calle_original, fallecidos_activos, estado_vencimiento_calculado', { count: 'exact' })
-                            .or(`numero_original.ilike.${pat},codigo_interno.ilike.${pat},calle_original.ilike.${pat},zona_original.ilike.${pat},grupo_codigo.ilike.${pat}`)
-                            .order('numero_original', { ascending: true })
-                            .limit(limit),
-                        { dedupeKey: `search:u:${scope}:${cleanTerm}`, requireAuth: true }
-                    )
-                    : Promise.resolve({ data: [], count: 0 }),
+            const tasks = [];
+            if (scope === 'todo' || scope === 'unidad') {
+                tasks.push(this._fetchUnifiedGroup('unidades', cleanTerm, pageSize, 0));
+            }
+            if (scope === 'todo' || scope === 'titular') {
+                tasks.push(this._fetchUnifiedGroup('titulares', cleanTerm, pageSize, 0));
+            }
+            if (scope === 'todo' || scope === 'fallecido') {
+                tasks.push(this._fetchUnifiedGroup('fallecidos', cleanTerm, pageSize, 0));
+            }
+            await Promise.all(tasks);
 
-                titulares: (scope === 'todo' || scope === 'titular')
-                    ? gw.execute(
-                        (client) => client
-                            .from('titulares')
-                            .select('id, nombre_completo, telefono_principal, telefono_original, direccion, dni_cuit, unidad_titulares(es_vigente, rol_titularidad, unidad:unidades_funerarias(id, numero_original, codigo_interno, categoria_normalizada))', { count: 'exact' })
-                            .or(`nombre_completo.ilike.${pat},telefono_principal.ilike.${pat},telefono_original.ilike.${pat},direccion.ilike.${pat},dni_cuit.ilike.${pat}`)
-                            .order('nombre_completo', { ascending: true })
-                            .limit(limit),
-                        { dedupeKey: `search:t:${scope}:${cleanTerm}`, requireAuth: true }
-                    )
-                    : Promise.resolve({ data: [], count: 0 }),
-
-                fallecidos: (scope === 'todo' || scope === 'fallecido')
-                    ? gw.execute(
-                        (client) => client
-                            .from('fallecidos')
-                            .select('id, nombre_completo, texto_original_celda, dni, ocupaciones_fallecidos(activa, posicion_orden, unidad:unidades_funerarias(id, numero_original, codigo_interno, categoria_normalizada))', { count: 'exact' })
-                            .or(`nombre_completo.ilike.${pat},texto_original_celda.ilike.${pat},dni.ilike.${pat}`)
-                            .order('nombre_completo', { ascending: true })
-                            .limit(limit),
-                        { dedupeKey: `search:f:${scope}:${cleanTerm}`, requireAuth: true }
-                    )
-                    : Promise.resolve({ data: [], count: 0 })
-            };
-
-            const [uRes, tRes, fRes] = await Promise.all([tasks.unidades, tasks.titulares, tasks.fallecidos]);
-            const uRows = uRes.data || [];
-            const tRows = tRes.data || [];
-            const fRows = fRes.data || [];
-            const totalHits = (uRes.count || 0) + (tRes.count || 0) + (fRes.count || 0);
-
+            const st = this._unifiedState;
+            const totalHits = st.unidades.total + st.titulares.total + st.fallecidos.total;
             if (statusEl) {
-                statusEl.textContent = `Búsqueda "${cleanTerm}": ${totalHits.toLocaleString('es-AR')} coincidencias en PostgreSQL`;
+                statusEl.textContent = `Búsqueda "${cleanTerm}": ${totalHits.toLocaleString('es-AR')} coincidencias en PostgreSQL (sin acentos ni mayúsculas)`;
             }
 
             if (totalHits === 0) {
@@ -584,98 +546,7 @@ class PadronManager {
                 return;
             }
 
-            let html = '';
-
-            if (scope === 'todo' || scope === 'unidad') {
-                html += this._renderSearchGroup(
-                    'Unidades Funerarias coincidentes',
-                    'fa-monument',
-                    uRes.count || 0,
-                    uRows.map((u) => `
-                        <div class="search-result-row">
-                            <div>
-                                <strong>${this.esc(u.numero_original || 'S/N')}</strong>
-                                ${this._formatCategoriaBadge(u.categoria_normalizada)}
-                                ${this._formatVencimientoBadge(u.estado_vencimiento_calculado)}
-                                <div class="padron-cell-sub">
-                                    <code>${this.esc(u.codigo_interno || '')}</code>
-                                    ${u.sector_nombre ? ` · ${this.esc(u.sector_nombre)}` : ''}
-                                    ${u.grupo_codigo ? ` · ${this.esc(u.grupo_codigo)}` : ''}
-                                    ${u.calle_original ? ` · Calle ${this.esc(u.calle_original)}` : ''}
-                                    · ${u.fallecidos_activos ?? 0} alojados
-                                </div>
-                            </div>
-                            <button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openUnitDetail('${this.esc(u.unidad_id)}')">
-                                <i class="fa-solid fa-eye"></i> Ver Ficha
-                            </button>
-                        </div>
-                    `).join('')
-                );
-            }
-
-            if (scope === 'todo' || scope === 'titular') {
-                html += this._renderSearchGroup(
-                    'Titulares y Responsables coincidentes',
-                    'fa-user-tie',
-                    tRes.count || 0,
-                    tRows.map((t) => {
-                        const rels = t.unidad_titulares || [];
-                        const unitButtons = rels.map((rel) => {
-                            if (!rel.unidad) return '';
-                            return `<button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openUnitDetail('${this.esc(rel.unidad.id)}')">
-                                <i class="fa-solid fa-arrow-up-right-from-square"></i> ${this.esc(this._formatCategoriaShort(rel.unidad.categoria_normalizada))} ${this.esc(rel.unidad.numero_original || 'S/N')}${rel.es_vigente ? '' : ' (Hist.)'}
-                            </button>`;
-                        }).join('');
-
-                        return `<div class="search-result-row">
-                            <div>
-                                <strong>${this.esc(t.nombre_completo)}</strong>
-                                <div class="padron-cell-sub">
-                                    ${t.telefono_principal || t.telefono_original ? `<i class="fa-solid fa-phone"></i> ${this.esc(t.telefono_principal || t.telefono_original)} · ` : ''}
-                                    ${t.direccion ? `<i class="fa-solid fa-location-dot"></i> ${this.esc(t.direccion)}` : 'Sin dirección'}
-                                    ${t.dni_cuit ? ` · DNI/CUIT: ${this.esc(t.dni_cuit)}` : ''}
-                                </div>
-                            </div>
-                            <div style="display:flex; gap:0.4rem; flex-wrap:wrap; justify-content:flex-end;">
-                                ${unitButtons || '<span class="text-muted text-sm">Sin unidad vinculada</span>'}
-                            </div>
-                        </div>`;
-                    }).join('')
-                );
-            }
-
-            if (scope === 'todo' || scope === 'fallecido') {
-                html += this._renderSearchGroup(
-                    'Fallecidos coincidentes',
-                    'fa-person-praying',
-                    fRes.count || 0,
-                    fRows.map((f) => {
-                        const ocus = f.ocupaciones_fallecidos || [];
-                        const unitButtons = ocus.map((o) => {
-                            if (!o.unidad) return '';
-                            return `<button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openUnitDetail('${this.esc(o.unidad.id)}')">
-                                <i class="fa-solid fa-location-crosshairs"></i> ${this.esc(this._formatCategoriaShort(o.unidad.categoria_normalizada))} ${this.esc(o.unidad.numero_original || 'S/N')}${o.activa ? '' : ' (Hist.)'}
-                            </button>`;
-                        }).join('');
-
-                        return `<div class="search-result-row">
-                            <div>
-                                <strong>${this.esc(f.nombre_completo)}</strong>
-                                <div class="padron-cell-sub">
-                                    ${f.texto_original_celda && f.texto_original_celda !== f.nombre_completo ? `Texto origen: "${this.esc(f.texto_original_celda)}" · ` : ''}
-                                    ${f.dni ? `DNI: ${this.esc(f.dni)} · ` : ''}
-                                    ${ocus.some((o) => o.activa) ? 'Ubicación activa registrada' : 'Sin ocupación activa'}
-                                </div>
-                            </div>
-                            <div style="display:flex; gap:0.4rem; flex-wrap:wrap; justify-content:flex-end;">
-                                ${unitButtons || '<span class="text-muted text-sm">Sin unidad asociada</span>'}
-                            </div>
-                        </div>`;
-                    }).join('')
-                );
-            }
-
-            container.innerHTML = html;
+            this._renderUnifiedResults();
         } catch (err) {
             const norm = window.supabaseGateway.normalizeError(err);
             container.innerHTML = `<div class="card text-center" style="padding:2rem; color:#f87171;">
@@ -684,18 +555,206 @@ class PadronManager {
         }
     }
 
-    _renderSearchGroup(title, icon, totalCount, rowsHtml) {
+    async _fetchUnifiedGroup(groupKey, term, limit, offset) {
+        const gw = window.supabaseGateway;
+        let res;
+        if (groupKey === 'unidades') {
+            res = await gw.execute(
+                (client) => client.rpc('buscar_unidades_unaccent', {
+                    p_termino: term,
+                    p_categoria: this.state.categoria || null,
+                    p_sector_codigo: this.state.sectorCodigo || null,
+                    p_grupo_codigo: this.state.grupoCodigo || null,
+                    p_estado_vencimiento: this.state.estadoVencimiento || null,
+                    p_solo_revision: Boolean(this.state.soloRevision),
+                    p_order_by: 'numero_original',
+                    p_ascending: true,
+                    p_limit: limit,
+                    p_offset: offset
+                }),
+                { dedupeKey: `uni:u:${term}:${limit}:${offset}`, requireAuth: true }
+            );
+        } else if (groupKey === 'titulares') {
+            res = await gw.execute(
+                (client) => client.rpc('buscar_titulares_unaccent', {
+                    p_termino: term,
+                    p_limit: limit,
+                    p_offset: offset
+                }),
+                { dedupeKey: `uni:t:${term}:${limit}:${offset}`, requireAuth: true }
+            );
+        } else {
+            res = await gw.execute(
+                (client) => client.rpc('buscar_fallecidos_unaccent', {
+                    p_termino: term,
+                    p_limit: limit,
+                    p_offset: offset
+                }),
+                { dedupeKey: `uni:f:${term}:${limit}:${offset}`, requireAuth: true }
+            );
+        }
+
+        const rows = res.data || [];
+        const bucket = this._unifiedState[groupKey];
+        if (offset === 0) {
+            bucket.rows = rows;
+        } else {
+            bucket.rows = bucket.rows.concat(rows);
+        }
+        if (rows.length > 0) {
+            bucket.total = Number(rows[0].total_count || bucket.rows.length);
+        } else if (offset === 0) {
+            bucket.total = 0;
+        }
+    }
+
+    async loadMoreUnifiedGroup(groupKey) {
+        if (!this._unifiedState) return;
+        const st = this._unifiedState;
+        const bucket = st[groupKey];
+        if (!bucket || bucket.rows.length >= bucket.total) return;
+
+        const btn = document.getElementById(`btn-more-${groupKey}`);
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Cargando más...';
+        }
+        try {
+            await this._fetchUnifiedGroup(groupKey, st.term, st.pageSize, bucket.rows.length);
+            this._renderUnifiedResults();
+        } catch (err) {
+            const norm = window.supabaseGateway.normalizeError(err);
+            window.ui?.showNotification(norm.message, 'error');
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    _renderUnifiedResults() {
+        const container = document.getElementById('padron-unified-results');
+        const st = this._unifiedState;
+        if (!container || !st) return;
+
+        let html = '';
+
+        if (st.scope === 'todo' || st.scope === 'unidad') {
+            html += this._renderSearchGroup(
+                'unidades',
+                'Unidades Funerarias coincidentes',
+                'fa-monument',
+                st.unidades.rows.length,
+                st.unidades.total,
+                st.unidades.rows.map((u) => `
+                    <div class="search-result-row">
+                        <div>
+                            <strong>${this.esc(u.numero_original || 'S/N')}</strong>
+                            ${this._formatCategoriaBadge(u.categoria_normalizada)}
+                            ${this._formatVencimientoBadge(u.estado_vencimiento_calculado)}
+                            <div class="padron-cell-sub">
+                                <code>${this.esc(u.codigo_interno || '')}</code>
+                                ${u.sector_nombre ? ` · ${this.esc(u.sector_nombre)}` : ''}
+                                ${u.grupo_codigo ? ` · ${this.esc(u.grupo_codigo)}` : ''}
+                                ${u.calle_original ? ` · Calle ${this.esc(u.calle_original)}` : ''}
+                                · ${u.fallecidos_activos ?? 0} alojados
+                            </div>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openUnitDetail('${this.esc(u.unidad_id)}')">
+                            <i class="fa-solid fa-eye"></i> Ver Ficha
+                        </button>
+                    </div>
+                `).join('')
+            );
+        }
+
+        if (st.scope === 'todo' || st.scope === 'titular') {
+            html += this._renderSearchGroup(
+                'titulares',
+                'Titulares y Responsables coincidentes',
+                'fa-user-tie',
+                st.titulares.rows.length,
+                st.titulares.total,
+                st.titulares.rows.map((t) => {
+                    const rels = Array.isArray(t.unidades_json) ? t.unidades_json : [];
+                    const unitButtons = rels.map((rel) => `
+                        <button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openUnitDetail('${this.esc(rel.unidad_id)}')">
+                            <i class="fa-solid fa-arrow-up-right-from-square"></i> ${this.esc(this._formatCategoriaShort(rel.categoria_normalizada))} ${this.esc(rel.numero_original || 'S/N')}${rel.es_vigente ? '' : ' (Hist.)'}
+                        </button>
+                    `).join('');
+
+                    return `<div class="search-result-row">
+                        <div>
+                            <strong>${this.esc(t.nombre_completo)}</strong>
+                            <div class="padron-cell-sub">
+                                ${t.telefono_principal || t.telefono_original ? `<i class="fa-solid fa-phone"></i> ${this.esc(t.telefono_principal || t.telefono_original)} · ` : ''}
+                                ${t.direccion ? `<i class="fa-solid fa-location-dot"></i> ${this.esc(t.direccion)}` : 'Sin dirección'}
+                                ${t.dni_cuit ? ` · DNI/CUIT: ${this.esc(t.dni_cuit)}` : ''}
+                            </div>
+                        </div>
+                        <div style="display:flex; gap:0.4rem; flex-wrap:wrap; justify-content:flex-end;">
+                            ${unitButtons || '<span class="text-muted text-sm">Sin unidad vinculada</span>'}
+                        </div>
+                    </div>`;
+                }).join('')
+            );
+        }
+
+        if (st.scope === 'todo' || st.scope === 'fallecido') {
+            html += this._renderSearchGroup(
+                'fallecidos',
+                'Fallecidos coincidentes',
+                'fa-person-praying',
+                st.fallecidos.rows.length,
+                st.fallecidos.total,
+                st.fallecidos.rows.map((f) => {
+                    const ocus = Array.isArray(f.ocupaciones_json) ? f.ocupaciones_json : [];
+                    const unitButtons = ocus.map((o) => `
+                        <button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openUnitDetail('${this.esc(o.unidad_id)}')">
+                            <i class="fa-solid fa-location-crosshairs"></i> ${this.esc(this._formatCategoriaShort(o.categoria_normalizada))} ${this.esc(o.numero_original || 'S/N')}${o.activa ? '' : ' (Hist.)'}
+                        </button>
+                    `).join('');
+
+                    return `<div class="search-result-row">
+                        <div>
+                            <strong>${this.esc(f.nombre_completo)}</strong>
+                            <div class="padron-cell-sub">
+                                ${f.texto_original_celda && f.texto_original_celda !== f.nombre_completo ? `Texto origen: "${this.esc(f.texto_original_celda)}" · ` : ''}
+                                ${f.dni ? `DNI: ${this.esc(f.dni)} · ` : ''}
+                                ${ocus.some((o) => o.activa) ? 'Ubicación activa registrada' : 'Sin ocupación activa'}
+                            </div>
+                        </div>
+                        <div style="display:flex; gap:0.4rem; flex-wrap:wrap; justify-content:flex-end;">
+                            ${unitButtons || '<span class="text-muted text-sm">Sin unidad asociada</span>'}
+                        </div>
+                    </div>`;
+                }).join('')
+            );
+        }
+
+        container.innerHTML = html;
+    }
+
+    _renderSearchGroup(groupKey, title, icon, shownCount, totalCount, rowsHtml) {
+        const remaining = Math.max(0, totalCount - shownCount);
+        const footerHtml = remaining > 0
+            ? `<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-top:0.75rem; padding-top:0.65rem; border-top:1px solid var(--border-color);">
+                    <small class="text-muted">Mostrando <strong>${shownCount.toLocaleString('es-AR')}</strong> de <strong>${totalCount.toLocaleString('es-AR')}</strong> coincidencias (${remaining.toLocaleString('es-AR')} más disponibles en PostgreSQL).</small>
+                    <button type="button" id="btn-more-${this.esc(groupKey)}" class="btn btn-secondary btn-sm" onclick="padronManager.loadMoreUnifiedGroup('${this.esc(groupKey)}')">
+                        <i class="fa-solid fa-angles-down"></i> Cargar más resultados
+                    </button>
+               </div>`
+            : '';
+
         return `<div class="card" style="margin-bottom:1rem;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem; gap:0.5rem; flex-wrap:wrap;">
                 <h3 style="margin:0; font-size:1.02rem;"><i class="fa-solid ${icon}" style="color:#0284c7; margin-right:6px;"></i> ${this.esc(title)}</h3>
-                <span class="tag-status blue">${totalCount.toLocaleString('es-AR')} encontradas</span>
+                <span class="tag-status blue">${totalCount > shownCount ? `${shownCount.toLocaleString('es-AR')} / ${totalCount.toLocaleString('es-AR')}` : `${totalCount.toLocaleString('es-AR')} encontradas`}</span>
             </div>
             ${rowsHtml || '<p class="text-sm text-muted">Sin coincidencias en esta categoría.</p>'}
+            ${footerHtml}
         </div>`;
     }
 
     /* ======================================================================
-       FICHA INTEGRAL DE UNIDAD FUNERARIA (CARGA BAJO DEMANDA)
+       FICHA INTEGRAL DE UNIDAD FUNERARIA (CARGA BAJO DEMANDA + AUDITORÍA E INCONSISTENCIAS)
        ====================================================================== */
     async openUnitDetail(unidadId) {
         if (!unidadId) return;
@@ -712,7 +771,10 @@ class PadronManager {
 
         try {
             const gw = window.supabaseGateway;
-            const [uRes, tRes, oRes, cRes] = await Promise.all([
+            const canInc = window.auth && window.auth.canViewInconsistencies();
+            const canAud = window.auth && window.auth.canViewAudit();
+
+            const [uRes, tRes, oRes, cRes, audRes] = await Promise.all([
                 gw.execute(
                     (client) => client
                         .from('unidades_funerarias')
@@ -747,14 +809,67 @@ class PadronManager {
                         .order('es_vigente', { ascending: false })
                         .order('created_at', { ascending: false }),
                     { dedupeKey: `detail:c:${unidadId}`, requireAuth: true }
-                )
+                ),
+                canAud
+                    ? gw.execute(
+                        (client) => client
+                            .from('auditoria_operaciones')
+                            .select('id, fecha_hora, usuario_email, usuario_rol, tabla_afectada, operacion, campos_modificados', { count: 'exact' })
+                            .eq('registro_id', String(unidadId))
+                            .order('fecha_hora', { ascending: false })
+                            .limit(20),
+                        { dedupeKey: `detail:aud:${unidadId}`, requireAuth: true }
+                    )
+                    : Promise.resolve({ data: [], count: 0 })
             ]);
 
+            // Consultar inconsistencias ETL asociadas (por registro_destino_id o por origen_planilla + origen_fila)
+            let inconsistencias = [];
+            const u = uRes.data;
+            if (canInc && u) {
+                const incPromises = [
+                    gw.execute(
+                        (client) => client
+                            .from('importaciones_inconsistencias')
+                            .select('id, tipo_inconsistencia, severidad, origen_columna, valor_original, descripcion, estado_revision')
+                            .eq('registro_destino_id', unidadId)
+                            .limit(30),
+                        { dedupeKey: `detail:inc_id:${unidadId}`, requireAuth: true }
+                    )
+                ];
+                if (u.origen_planilla && u.origen_fila) {
+                    incPromises.push(
+                        gw.execute(
+                            (client) => client
+                                .from('importaciones_inconsistencias')
+                                .select('id, tipo_inconsistencia, severidad, origen_columna, valor_original, descripcion, estado_revision')
+                                .eq('origen_planilla', u.origen_planilla)
+                                .eq('origen_fila', u.origen_fila)
+                                .limit(30),
+                            { dedupeKey: `detail:inc_row:${u.origen_planilla}:${u.origen_fila}`, requireAuth: true }
+                        )
+                    );
+                }
+                const incResults = await Promise.all(incPromises);
+                const seenInc = new Set();
+                incResults.forEach((r) => {
+                    (r.data || []).forEach((row) => {
+                        if (!seenInc.has(row.id)) {
+                            seenInc.add(row.id);
+                            inconsistencias.push(row);
+                        }
+                    });
+                });
+            }
+
             this.activeDetail = {
-                unidad: uRes.data,
+                unidad: u,
                 titulares: tRes.data || [],
                 ocupaciones: oRes.data || [],
-                concesiones: cRes.data || []
+                concesiones: cRes.data || [],
+                inconsistencias,
+                auditoria: audRes.data || [],
+                auditoriaTotal: audRes.count || (audRes.data ? audRes.data.length : 0)
             };
             this._renderUnitDetailModal();
         } catch (err) {
@@ -772,6 +887,8 @@ class PadronManager {
         if (!d || !d.unidad) return;
         const u = d.unidad;
         const writable = this.canWrite();
+        const canInc = window.auth && window.auth.canViewInconsistencies();
+        const canAud = window.auth && window.auth.canViewAudit();
 
         const titleEl = document.getElementById('unidad-detalle-title');
         const actionsEl = document.getElementById('unidad-detalle-header-actions');
@@ -820,6 +937,65 @@ class PadronManager {
                     ${t.observaciones ? `<div style="grid-column:1/-1;"><span>Observaciones:</span> ${this.esc(t.observaciones)}</div>` : ''}
                 </div>
             </div>`;
+        };
+
+        const renderInconsistenciasSection = () => {
+            if (!canInc) return '';
+            const items = d.inconsistencias || [];
+            return `
+                <!-- 5. INCONSISTENCIAS ETL ASOCIADAS (OPERADOR / ADMINISTRADOR) -->
+                <div class="detail-section" id="detail-section-inconsistencias">
+                    <div class="detail-section-header">
+                        <h4><i class="fa-solid fa-list-check" style="color:#f59e0b;"></i> Inconsistencias ETL Asociadas (${items.length})</h4>
+                        <span class="text-sm text-muted">Gestión integral en Etapa 4.7</span>
+                    </div>
+                    ${items.length
+                        ? `<div class="detail-list">${items.map((inc) => `
+                            <div class="detail-list-item">
+                                <div>
+                                    <span class="tag-status ${inc.severidad === 'error' ? 'red' : 'yellow'}">${this.esc(inc.tipo_inconsistencia || 'revisión')}</span>
+                                    <strong style="margin-left:6px;">${this.esc(inc.descripcion || 'Observación de migración')}</strong>
+                                    <div class="padron-cell-sub">
+                                        Columna: <code>${this.esc(inc.origen_columna || '—')}</code>
+                                        ${inc.valor_original ? ` · Valor original: <code>${this.esc(inc.valor_original)}</code>` : ''}
+                                    </div>
+                                </div>
+                                <span class="tag-status gray">${this.esc(inc.estado_revision || 'pendiente')}</span>
+                            </div>
+                        `).join('')}</div>`
+                        : '<p class="text-sm text-muted">Sin inconsistencias ETL pendientes asociadas a esta unidad.</p>'}
+                </div>
+            `;
+        };
+
+        const renderAuditoriaSection = () => {
+            if (!canAud) return '';
+            const items = d.auditoria || [];
+            const totalAud = d.auditoriaTotal || items.length;
+            return `
+                <!-- 6. HISTORIAL DE MODIFICACIONES Y AUDITORÍA (SOLO ADMINISTRADOR) -->
+                <div class="detail-section" id="detail-section-auditoria">
+                    <div class="detail-section-header">
+                        <h4><i class="fa-solid fa-file-shield" style="color:#10b981;"></i> Historial de Modificaciones y Auditoría (${totalAud})</h4>
+                        <span class="text-sm text-muted">Solo Administrador (RLS inmutable · Etapa 4.7)</span>
+                    </div>
+                    ${items.length
+                        ? `<div class="detail-list">${items.map((ev) => {
+                            const campos = Array.isArray(ev.campos_modificados) && ev.campos_modificados.length
+                                ? ` · Campos: ${ev.campos_modificados.join(', ')}`
+                                : '';
+                            return `<div class="detail-list-item">
+                                <div>
+                                    <span class="tag-status ${ev.operacion === 'INSERT' ? 'green' : (ev.operacion === 'UPDATE' ? 'blue' : 'red')}">${this.esc(ev.operacion)}</span>
+                                    <strong style="margin-left:6px;">${this.esc(ev.usuario_email || 'Migración ETL / Sistema')}</strong>
+                                    <span class="padron-cell-sub">(${this.esc(ev.usuario_rol || 'sistema')})${this.esc(campos)}</span>
+                                </div>
+                                <span class="padron-cell-sub">${this.esc(this._formatDateTime(ev.fecha_hora))}</span>
+                            </div>`;
+                        }).join('')}</div>`
+                        : '<p class="text-sm text-muted">Sin eventos registrados en auditoría para este ID.</p>'}
+                </div>
+            `;
         };
 
         if (bodyEl) {
@@ -872,7 +1048,7 @@ class PadronManager {
                 <div class="detail-section">
                     <div class="detail-section-header">
                         <h4><i class="fa-solid fa-box-archive" style="color:#f59e0b;"></i> Fallecidos Alojados (${activosFal.length} actuales)</h4>
-                        <span class="text-sm text-muted">Movimientos transaccionales en Etapa 4.3</span>
+                        <span class="text-sm text-muted">Fallecidos y movimientos en Etapa 4.3</span>
                     </div>
                     ${activosFal.length
                         ? `<div class="detail-list">${activosFal.map((o, idx) => {
@@ -906,7 +1082,7 @@ class PadronManager {
                 <div class="detail-section">
                     <div class="detail-section-header">
                         <h4><i class="fa-solid fa-file-contract" style="color:#8b5cf6;"></i> Concesión y Vencimiento</h4>
-                        <span class="text-sm text-muted">Gestión de renovaciones en Etapa 4.3</span>
+                        <span class="text-sm text-muted">Concesiones y vencimientos en Etapa 4.4</span>
                     </div>
                     ${concesionVig ? `<div class="detail-meta-grid">
                         <div><span>Régimen normalizado:</span> <strong>${this.esc(concesionVig.regimen_normalizado || 'desconocido')}</strong></div>
@@ -917,6 +1093,9 @@ class PadronManager {
                         <div><span>Estado administrativo:</span> ${this.esc(concesionVig.estado_administrativo || '—')}</div>
                     </div>` : '<p class="text-sm text-muted">Sin concesión registrada.</p>'}
                 </div>
+
+                ${renderInconsistenciasSection()}
+                ${renderAuditoriaSection()}
             `;
         }
     }
@@ -1163,24 +1342,23 @@ class PadronManager {
             return;
         }
         try {
-            const pat = `%${clean}%`;
             const res = await window.supabaseGateway.execute(
-                (client) => client
-                    .from('titulares')
-                    .select('id, nombre_completo, telefono_principal, direccion, dni_cuit')
-                    .or(`nombre_completo.ilike.${pat},dni_cuit.ilike.${pat},telefono_principal.ilike.${pat}`)
-                    .limit(6),
+                (client) => client.rpc('buscar_titulares_unaccent', {
+                    p_termino: clean,
+                    p_limit: 8,
+                    p_offset: 0
+                }),
                 { dedupeKey: `link_tit:${clean}`, requireAuth: true }
             );
             const rows = res.data || [];
             if (!rows.length) {
-                list.innerHTML = '<div class="text-sm text-muted" style="padding:0.4rem;">Sin coincidencias. Podés crear un nuevo titular abajo.</div>';
+                list.innerHTML = '<div class="text-sm text-muted" style="padding:0.4rem;">Sin coincidencias (insensible a acentos). Podés crear un nuevo titular abajo.</div>';
                 return;
             }
             list.innerHTML = rows.map((t) => `
                 <button type="button" class="titular-pick-item" onclick='padronManager.selectExistingTitular(${JSON.stringify({ id: t.id, nombre: t.nombre_completo, tel: t.telefono_principal || '' }).replace(/'/g, "&#39;")})'>
                     <strong>${this.esc(t.nombre_completo)}</strong>
-                    <span class="padron-cell-sub">${this.esc(t.telefono_principal || 'Sin tel.')} · ${this.esc(t.direccion || 'Sin dir.')}</span>
+                    <span class="padron-cell-sub">${this.esc(t.telefono_principal || t.telefono_original || 'Sin tel.')} · ${this.esc(t.direccion || 'Sin dir.')}${t.dni_cuit ? ` · DNI/CUIT: ${this.esc(t.dni_cuit)}` : ''}</span>
                 </button>
             `).join('');
         } catch (_) {
@@ -1215,42 +1393,39 @@ class PadronManager {
         const unidadId = getVal('vincular-unidad-id');
         const rol = getVal('vincular-rol') || 'titular_principal';
         const motivo = getVal('vincular-motivo') || null;
+        const cerrarVigenteMismoRol = Boolean(document.getElementById('vincular-reemplazar-vigente')?.checked);
         if (!unidadId) return;
 
-        try {
-            let titularId = this._selectedExistingTitular?.id || null;
-            if (!titularId) {
-                const nombreNuevo = getVal('vincular-nuevo-nombre');
-                if (!nombreNuevo) {
-                    window.ui?.showNotification('Seleccioná un titular existente o ingresá el nombre del nuevo titular.', 'error');
-                    return;
-                }
-                const newTitRes = await window.supabaseGateway.execute(
-                    (client) => client.from('titulares').insert({
-                        nombre_completo: nombreNuevo,
-                        telefono_principal: getVal('vincular-nuevo-tel') || null,
-                        direccion: getVal('vincular-nuevo-dir') || null,
-                        dni_cuit: getVal('vincular-nuevo-dni') || null,
-                        tipo_persona: 'fisica'
-                    }).select('id').single(),
-                    { requireAuth: true }
-                );
-                titularId = newTitRes.data.id;
-            }
+        const existingTitularId = this._selectedExistingTitular?.id || null;
+        const nombreNuevo = getVal('vincular-nuevo-nombre');
+        if (!existingTitularId && !nombreNuevo) {
+            window.ui?.showNotification('Seleccioná un titular existente o ingresá el nombre del nuevo titular.', 'error');
+            return;
+        }
 
-            await window.supabaseGateway.execute(
-                (client) => client.from('unidad_titulares').insert({
-                    unidad_id: unidadId,
-                    titular_id: titularId,
-                    rol_titularidad: rol,
-                    es_vigente: true,
-                    fecha_inicio: new Date().toISOString().slice(0, 10),
-                    motivo_cambio: motivo
-                }).select('id').single(),
+        try {
+            const rpcRes = await window.supabaseGateway.execute(
+                (client) => client.rpc('vincular_o_crear_titular_unidad', {
+                    p_unidad_id: unidadId,
+                    p_titular_id: existingTitularId,
+                    p_nombre_completo: existingTitularId ? null : nombreNuevo,
+                    p_tipo_persona: 'fisica',
+                    p_dni_cuit: existingTitularId ? null : (getVal('vincular-nuevo-dni') || null),
+                    p_telefono_principal: existingTitularId ? null : (getVal('vincular-nuevo-tel') || null),
+                    p_direccion: existingTitularId ? null : (getVal('vincular-nuevo-dir') || null),
+                    p_rol_titularidad: rol,
+                    p_fecha_inicio: new Date().toISOString().slice(0, 10),
+                    p_motivo_cambio: motivo,
+                    p_cerrar_vigente_mismo_rol: cerrarVigenteMismoRol
+                }),
                 { requireAuth: true }
             );
 
-            window.ui?.showNotification('Titular vinculado correctamente a la unidad.', 'success');
+            const info = Array.isArray(rpcRes.data) ? rpcRes.data[0] : rpcRes.data;
+            const msg = info && info.vinculos_cerrados > 0
+                ? 'Cambio de titularidad registrado atómicamente (historial anterior conservado).'
+                : 'Titular vinculado correctamente a la unidad (transacción auditada).';
+            window.ui?.showNotification(msg, 'success');
             window.ui?.closeModals();
             await this.refreshView();
             await this.openUnitDetail(unidadId);
@@ -1380,6 +1555,23 @@ class PadronManager {
         const parts = s.split('-');
         if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
         return s;
+    }
+
+    _formatDateTime(iso) {
+        if (!iso) return '—';
+        try {
+            const d = new Date(iso);
+            if (Number.isNaN(d.getTime())) return String(iso);
+            return d.toLocaleString('es-AR', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        } catch (_) {
+            return String(iso);
+        }
     }
 }
 

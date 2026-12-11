@@ -284,6 +284,7 @@ class SupabaseGateway {
         orFilter = null,
         orderBy = null,
         ascending = true,
+        secondaryOrderBy = null,
         dedupeKey = null
     } = {}) {
         const size = Math.min(Math.max(parseInt(pageSize || this.config.defaultPageSize || 25, 10), 1), 100);
@@ -304,6 +305,9 @@ class SupabaseGateway {
                 }
                 if (orderBy) {
                     q = q.order(orderBy, { ascending });
+                }
+                if (secondaryOrderBy && secondaryOrderBy !== orderBy) {
+                    q = q.order(secondaryOrderBy, { ascending: true });
                 }
                 q = q.range(from, to);
                 return await q;

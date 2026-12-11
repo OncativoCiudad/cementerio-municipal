@@ -131,35 +131,35 @@
                         <span>Panteones y Nichos</span>
                         <span class="badge" id="badge-padron-count">—</span>
                     </button>
-                    <button class="nav-item" data-tab="cuerpos" title="En migración (Etapa 4.3)">
+                    <button class="nav-item" data-tab="cuerpos" title="Próxima Etapa 4.3: Fallecidos y movimientos">
                         <i class="fa-solid fa-box-archive"></i>
                         <span>Gestión de Restos</span>
                         <span class="badge">Etapa 4.3</span>
                     </button>
-                    <button class="nav-item" data-tab="alquileres" title="En migración (Etapa 4.3)">
+                    <button class="nav-item" data-tab="alquileres" title="Próxima Etapa 4.4: Concesiones y vencimientos">
                         <i class="fa-solid fa-clock"></i>
                         <span>Alquileres y Vencimientos</span>
-                        <span class="badge">Etapa 4.3</span>
+                        <span class="badge">Etapa 4.4</span>
                     </button>
-                    <button class="nav-item" data-tab="historico" title="En migración (Etapa 4.4)">
+                    <button class="nav-item" data-tab="historico" title="Próxima Etapa 4.5: Relevamiento histórico y fotografías">
                         <i class="fa-solid fa-landmark-dome"></i>
                         <span>Relevamiento C1, C2, C3</span>
-                        <span class="badge">Etapa 4.4</span>
+                        <span class="badge">Etapa 4.5</span>
                     </button>
-                    <button class="nav-item" data-tab="plano" title="En migración (Etapa 4.4)">
+                    <button class="nav-item" data-tab="plano" title="Próxima Etapa 6: Mapa interactivo">
                         <i class="fa-solid fa-map-location-dot"></i>
                         <span>Plano Interactivo</span>
-                        <span class="badge">Etapa 4.4</span>
+                        <span class="badge">Etapa 6</span>
                     </button>
-                    <button class="nav-item" data-tab="inconsistencias" data-requires-role="operador" title="En migración (Etapa 4.4)">
+                    <button class="nav-item" data-tab="inconsistencias" data-requires-role="operador" title="Próxima Etapa 4.7: Auditoría e inconsistencias">
                         <i class="fa-solid fa-list-check"></i>
                         <span>Inconsistencias ETL</span>
-                        <span class="badge">Etapa 4.4</span>
+                        <span class="badge">Etapa 4.7</span>
                     </button>
-                    <button class="nav-item" data-tab="auditoria" data-requires-role="administrador" title="Solo Administrador (Etapa 4.4)">
+                    <button class="nav-item" data-tab="auditoria" data-requires-role="administrador" title="Solo Administrador (Etapa 4.7)">
                         <i class="fa-solid fa-file-shield"></i>
                         <span>Auditoría y Usuarios</span>
-                        <span class="badge">Admin</span>
+                        <span class="badge">Etapa 4.7</span>
                     </button>
                     <button class="nav-item" onclick="auth.logout()" style="color:#ef4444; border-top: 1px solid var(--border-color); margin-top: 10px; padding-top: 12px;">
                         <i class="fa-solid fa-right-from-bracket" style="color:#ef4444;"></i>
@@ -398,11 +398,11 @@
                     </div>
                 </section>
 
-                <!-- MÓDULOS EN TRANSICIÓN (ETAPAS 4.3 Y 4.4) -->
+                <!-- MÓDULOS EN TRANSICIÓN (CRONOGRAMA OFICIAL: 4.3, 4.4, 4.5, 4.7 Y 6) -->
                 <section id="tab-cuerpos" class="tab-content" style="display:none;">
                     <div class="card text-center" style="padding:3rem;">
                         <i class="fa-solid fa-box-archive" style="font-size:2.5rem; color:#f59e0b; margin-bottom:1rem;"></i>
-                        <h3>Gestión de Restos y Movimientos — Próxima Etapa 4.3</h3>
+                        <h3>Fallecidos y Movimientos — Próxima Etapa 4.3</h3>
                         <p class="text-muted mt-3">Operará con la función transaccional ACID <code>registrar_movimiento_fallecido</code> (ingresos, traslados internos/externos y exhumaciones con historial). Actualmente podés buscar fallecidos y consultar su ubicación desde el Buscador Unificado de Panteones y Nichos.</p>
                     </div>
                 </section>
@@ -410,7 +410,7 @@
                 <section id="tab-alquileres" class="tab-content" style="display:none;">
                     <div class="card text-center" style="padding:3rem;">
                         <i class="fa-solid fa-clock" style="font-size:2.5rem; color:#f97316; margin-bottom:1rem;"></i>
-                        <h3>Alquileres, Vencimientos y Renovaciones — Próxima Etapa 4.3</h3>
+                        <h3>Concesiones y Vencimientos — Próxima Etapa 4.4</h3>
                         <p class="text-muted mt-3">Incluirá panel de vencimientos, renovaciones en <code>concesiones_renovaciones</code> y contacto con teléfonos recuperados. Ya podés filtrar vencimientos desde el Padrón de Panteones y Nichos.</p>
                     </div>
                 </section>
@@ -418,7 +418,7 @@
                 <section id="tab-historico" class="tab-content" style="display:none;">
                     <div class="card text-center" style="padding:3rem;">
                         <i class="fa-solid fa-landmark-dome" style="font-size:2.5rem; color:#8b5cf6; margin-bottom:1rem;"></i>
-                        <h3>Relevamiento Histórico C1, C2, C3 — Próxima Etapa 4.4</h3>
+                        <h3>Relevamiento Histórico y Fotografías (C1, C2, C3) — Próxima Etapa 4.5</h3>
                         <p class="text-muted mt-3">Mostrará las 368 fichas históricas y sus 325 fotografías en Storage privado (miniaturas WebP firmadas + original bajo demanda) con vinculación opcional controlada.</p>
                     </div>
                 </section>
@@ -426,7 +426,7 @@
                 <section id="tab-plano" class="tab-content" style="display:none;">
                     <div class="card text-center" style="padding:3rem;">
                         <i class="fa-solid fa-map-location-dot" style="font-size:2.5rem; color:#38bdf8; margin-bottom:1rem;"></i>
-                        <h3>Plano Interactivo — Próxima Etapa 4.4</h3>
+                        <h3>Mapa Interactivo — Próxima Etapa 6</h3>
                         <p class="text-muted mt-3">Se conectará a PostgreSQL con los 30 grupos reales (<code>G-01</code> a <code>G-30</code>) y apertura directa a las fichas del Padrón.</p>
                     </div>
                 </section>
@@ -434,16 +434,16 @@
                 <section id="tab-inconsistencias" class="tab-content" style="display:none;">
                     <div class="card text-center" style="padding:3rem;">
                         <i class="fa-solid fa-list-check" style="font-size:2.5rem; color:#f59e0b; margin-bottom:1rem;"></i>
-                        <h3>Revisión de Inconsistencias ETL — Próxima Etapa 4.4</h3>
-                        <p class="text-muted mt-3">Acceso habilitado solo para Operador y Administrador (protegido por RLS en <code>importaciones_inconsistencias</code>).</p>
+                        <h3>Revisión de Inconsistencias ETL — Próxima Etapa 4.7</h3>
+                        <p class="text-muted mt-3">Acceso habilitado solo para Operador y Administrador (protegido por RLS en <code>importaciones_inconsistencias</code>). Ya podés visualizar las inconsistencias asociadas dentro de cada ficha individual.</p>
                     </div>
                 </section>
 
                 <section id="tab-auditoria" class="tab-content" style="display:none;">
                     <div class="card text-center" style="padding:3rem;">
                         <i class="fa-solid fa-file-shield" style="font-size:2.5rem; color:#10b981; margin-bottom:1rem;"></i>
-                        <h3>Auditoría Inmutable y Administración de Usuarios — Próxima Etapa 4.4</h3>
-                        <p class="text-muted mt-3">Acceso restringido exclusivamente al rol <code>administrador</code> mediante políticas RLS sobre <code>auditoria_operaciones</code> y <code>usuarios_perfiles</code>.</p>
+                        <h3>Auditoría Inmutable y Administración de Usuarios — Próxima Etapa 4.7</h3>
+                        <p class="text-muted mt-3">Acceso restringido exclusivamente al rol <code>administrador</code> mediante políticas RLS sobre <code>auditoria_operaciones</code> y <code>usuarios_perfiles</code>. Ya podés ver el historial de modificaciones dentro de cada ficha individual.</p>
                     </div>
                 </section>
             </main>
@@ -671,6 +671,12 @@
                         <div class="form-group">
                             <label for="vincular-motivo">Motivo / Referencia:</label>
                             <input type="text" id="vincular-motivo" class="form-control" placeholder="Ej. Alta administrativa, cesión">
+                        </div>
+                        <div class="form-group" style="grid-column:1/-1;">
+                            <label class="padron-check-label">
+                                <input type="checkbox" id="vincular-reemplazar-vigente">
+                                <span>Reemplazar titularidad vigente anterior del mismo rol (operación atómica; conserva el historial)</span>
+                            </label>
                         </div>
                     </div>
                 </div>
