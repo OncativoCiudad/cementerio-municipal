@@ -52,7 +52,7 @@ class SupabaseGateway {
                     storageKey: 'cementerio_oncativo_auth_v1'
                 },
                 global: {
-                    headers: { 'x-client-info': 'cementerio-oncativo-web/4.1' }
+                    headers: { 'x-client-info': 'cementerio-oncativo-web/4.2' }
                 }
             });
             this.connectionState = navigator.onLine ? 'connected' : 'offline';
@@ -262,7 +262,18 @@ class SupabaseGateway {
     }
 
     /**
-     * Consulta paginada y filtrada del lado de PostgreSQL (preparada para Etapa 4.2+).
+     * Escapa caracteres reservados de filtros PostgREST (.or / ilike) para evitar errores de sintaxis.
+     */
+    sanitizeFilterValue(raw) {
+        return String(raw ?? '')
+            .trim()
+            .replace(/[\\%_*(),]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    /**
+     * Consulta paginada y filtrada del lado de PostgreSQL (Etapa 4.2+).
      * Evita descargas masivas en el cliente.
      */
     async queryPaginated(tableOrView, {

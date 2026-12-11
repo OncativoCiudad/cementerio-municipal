@@ -1,0 +1,1386 @@
+/* ==========================================================================
+   PADRON MANAGER — ETAPA 4.2 (PANTEONES, NICHOS, TITULARES Y BUSCADOR UNIFICADO)
+   ==========================================================================
+   - 100% conectado a PostgreSQL vía SupabaseGateway + RLS.
+   - Consultas paginadas y filtros ejecutados en PostgreSQL (sin descargas masivas).
+   - Buscador unificado sobre Unidades, Titulares y Fallecidos (acelerado con índices GIN pg_trgm).
+   - Ficha integral bajo demanda: unidad, ubicación, titulares vigentes/históricos,
+     fallecidos alojados/históricos, concesiones y trazabilidad de origen.
+   - Altas y ediciones habilitadas solo para roles 'operador' y 'administrador'
+     (reforzadas por RLS y auditadas automáticamente por triggers en PostgreSQL).
+   ========================================================================== */
+
+class PadronManager {
+    constructor() {
+        this.catalogsLoaded = false;
+        this.sectores = [];
+        this.grupos = [];
+        this.initialized = false;
+
+        this.state = {
+            page: 1,
+            pageSize: 25,
+            total: 0,
+            totalPages: 1,
+            search: '',
+            searchScope: 'todo', // todo | unidad | titular | fallecido
+            categoria: '',
+            sectorCodigo: '',
+            grupoCodigo: '',
+            estadoVencimiento: '',
+            soloRevision: false,
+            orderBy: 'numero_original',
+            ascending: true,
+            isLoading: false
+        };
+
+        this.currentRows = [];
+        this.titularesByUnidad = new Map();
+        this.activeDetail = null; // { unidad, titulares, ocupaciones, concesiones }
+        this._searchTimer = null;
+        this._titularPickerTimer = null;
+        this._editingUnidadId = null;
+        this._editingTitularId = null;
+        this._closingTitularidadId = null;
+        this._selectedExistingTitular = null;
+    }
+
+    esc(val) {
+        if (window.ui && typeof window.ui.escapeHtml === 'function') {
+            return window.ui.escapeHtml(val);
+        }
+        return String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    canWrite() {
+        return Boolean(window.auth && window.auth.canWrite());
+    }
+
+    resetOnLogout() {
+        this.catalogsLoaded = false;
+        this.sectores = [];
+        this.grupos = [];
+        this.currentRows = [];
+        this.titularesByUnidad.clear();
+        this.activeDetail = null;
+        this.state.page = 1;
+        this.state.search = '';
+        this.state.searchScope = 'todo';
+        this.state.categoria = '';
+        this.state.sectorCodigo = '';
+        this.state.grupoCodigo = '';
+        this.state.estadoVencimiento = '';
+        this.state.soloRevision = false;
+
+        const tbody = document.getElementById('padron-table-body');
+        if (tbody) tbody.innerHTML = '';
+        const unified = document.getElementById('padron-unified-results');
+        if (unified) {
+            unified.classList.add('hidden');
+            unified.innerHTML = '';
+        }
+    }
+
+    bindEvents() {
+        if (this.initialized) return;
+        this.initialized = true;
+
+        const searchInput = document.getElementById('padron-search-input');
+        const scopeSelect = document.getElementById('padron-search-scope');
+        const catSelect = document.getElementById('padron-filter-categoria');
+        const sectorSelect = document.getElementById('padron-filter-sector');
+        const grupoSelect = document.getElementById('padron-filter-grupo');
+        const estadoSelect = document.getElementById('padron-filter-estado');
+        const revCheck = document.getElementById('padron-filter-revision');
+        const orderSelect = document.getElementById('padron-sort-select');
+        const sizeSelect = document.getElementById('padron-pagesize-select');
+
+        if (searchInput) {
+            searchInput.addEventListener('input', () => {
+                clearTimeout(this._searchTimer);
+                this._searchTimer = setTimeout(() => {
+                    this.state.search = searchInput.value.trim();
+                    this.state.page = 1;
+                    this.refreshView();
+                }, 350);
+            });
+            searchInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    clearTimeout(this._searchTimer);
+                    this.state.search = searchInput.value.trim();
+                    this.state.page = 1;
+                    this.refreshView();
+                }
+            });
+        }
+
+        if (scopeSelect) {
+            scopeSelect.addEventListener('change', () => {
+                this.state.searchScope = scopeSelect.value;
+                this.state.page = 1;
+                this.refreshView();
+            });
+        }
+
+        const bindFilter = (el, prop, isBool = false) => {
+            if (!el) return;
+            el.addEventListener('change', () => {
+                this.state[prop] = isBool ? Boolean(el.checked) : el.value;
+                this.state.page = 1;
+                this.loadPadronPage();
+            });
+        };
+
+        bindFilter(catSelect, 'categoria');
+        bindFilter(sectorSelect, 'sectorCodigo');
+        bindFilter(grupoSelect, 'grupoCodigo');
+        bindFilter(estadoSelect, 'estadoVencimiento');
+        bindFilter(revCheck, 'soloRevision', true);
+
+        if (orderSelect) {
+            orderSelect.addEventListener('change', () => {
+                const [col, dir] = orderSelect.value.split(':');
+                this.state.orderBy = col || 'numero_original';
+                this.state.ascending = dir !== 'desc';
+                this.state.page = 1;
+                this.loadPadronPage();
+            });
+        }
+
+        if (sizeSelect) {
+            sizeSelect.addEventListener('change', () => {
+                this.state.pageSize = parseInt(sizeSelect.value, 10) || 25;
+                this.state.page = 1;
+                this.loadPadronPage();
+            });
+        }
+
+        const titularLookup = document.getElementById('vincular-titular-search');
+        if (titularLookup) {
+            titularLookup.addEventListener('input', () => {
+                clearTimeout(this._titularPickerTimer);
+                this._titularPickerTimer = setTimeout(() => {
+                    this.searchExistingTitularesForLink(titularLookup.value.trim());
+                }, 320);
+            });
+        }
+    }
+
+    async onTabActivated() {
+        if (!window.auth || !window.auth.isLoggedIn) return;
+        this.bindEvents();
+        this.applyWritePermissionsUI();
+
+        if (!this.catalogsLoaded) {
+            await this.loadCatalogs();
+        }
+        await this.refreshView();
+    }
+
+    applyWritePermissionsUI() {
+        const writable = this.canWrite();
+        document.querySelectorAll('.padron-write-only').forEach((el) => {
+            el.style.display = writable ? '' : 'none';
+        });
+    }
+
+    async loadCatalogs() {
+        try {
+            const gw = window.supabaseGateway;
+            const [secRes, grpRes] = await Promise.all([
+                gw.execute(
+                    (client) => client.from('sectores').select('id, codigo, nombre, tipo_sector').eq('activo', true).order('codigo'),
+                    { dedupeKey: 'catalog:sectores', requireAuth: true }
+                ),
+                gw.execute(
+                    (client) => client.from('grupos_galerias').select('id, codigo, numero_grupo, nombre, planta_nivel, sector_id').eq('activo', true).order('codigo'),
+                    { dedupeKey: 'catalog:grupos', requireAuth: true }
+                )
+            ]);
+
+            this.sectores = secRes.data || [];
+            this.grupos = grpRes.data || [];
+            this.catalogsLoaded = true;
+            this._populateCatalogSelects();
+        } catch (err) {
+            const norm = window.supabaseGateway.normalizeError(err);
+            window.ui?.showNotification(`No se pudieron cargar sectores/grupos: ${norm.message}`, 'error');
+        }
+    }
+
+    _populateCatalogSelects() {
+        // Filtros del listado
+        const secFilter = document.getElementById('padron-filter-sector');
+        if (secFilter) {
+            secFilter.innerHTML = '<option value="">Todos los sectores</option>' +
+                this.sectores.map((s) => `<option value="${this.esc(s.codigo)}">${this.esc(s.nombre)}</option>`).join('');
+        }
+
+        const grpFilter = document.getElementById('padron-filter-grupo');
+        if (grpFilter) {
+            grpFilter.innerHTML = '<option value="">Todos los grupos (G-01..G-30)</option>' +
+                this.grupos.map((g) => `<option value="${this.esc(g.codigo)}">${this.esc(g.codigo)} — ${this.esc(g.nombre)}${g.planta_nivel && g.planta_nivel !== 'unica' ? ` (${this.esc(g.planta_nivel)})` : ''}</option>`).join('');
+        }
+
+        // Formulario de alta/edición de unidad (usa UUIDs reales)
+        const secForm = document.getElementById('uform-sector-id');
+        if (secForm) {
+            secForm.innerHTML = '<option value="">Sin especificar</option>' +
+                this.sectores.map((s) => `<option value="${this.esc(s.id)}">${this.esc(s.nombre)} (${this.esc(s.codigo)})</option>`).join('');
+        }
+
+        const grpForm = document.getElementById('uform-grupo-id');
+        if (grpForm) {
+            grpForm.innerHTML = '<option value="">Sin grupo / galería</option>' +
+                this.grupos.map((g) => `<option value="${this.esc(g.id)}">${this.esc(g.codigo)} — ${this.esc(g.nombre)}</option>`).join('');
+        }
+    }
+
+    clearFilters() {
+        this.state.search = '';
+        this.state.searchScope = 'todo';
+        this.state.categoria = '';
+        this.state.sectorCodigo = '';
+        this.state.grupoCodigo = '';
+        this.state.estadoVencimiento = '';
+        this.state.soloRevision = false;
+        this.state.page = 1;
+
+        const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+        setVal('padron-search-input', '');
+        setVal('padron-search-scope', 'todo');
+        setVal('padron-filter-categoria', '');
+        setVal('padron-filter-sector', '');
+        setVal('padron-filter-grupo', '');
+        setVal('padron-filter-estado', '');
+        const rev = document.getElementById('padron-filter-revision');
+        if (rev) rev.checked = false;
+
+        this.refreshView();
+    }
+
+    async refreshView() {
+        clearTimeout(this._searchTimer);
+        const searchInput = document.getElementById('padron-search-input');
+        if (searchInput) {
+            this.state.search = searchInput.value.trim();
+        }
+        const scopeSelect = document.getElementById('padron-search-scope');
+        if (scopeSelect) {
+            this.state.searchScope = scopeSelect.value || 'todo';
+        }
+
+        const q = window.supabaseGateway.sanitizeFilterValue(this.state.search);
+        const unifiedPanel = document.getElementById('padron-unified-results');
+        const padronCard = document.getElementById('padron-table-card');
+
+        if (q && this.state.searchScope !== 'unidad') {
+            if (unifiedPanel) unifiedPanel.classList.remove('hidden');
+            if (padronCard) padronCard.classList.add('hidden');
+            await this.runUnifiedSearch(q, this.state.searchScope);
+        } else {
+            if (unifiedPanel) {
+                unifiedPanel.classList.add('hidden');
+                unifiedPanel.innerHTML = '';
+            }
+            if (padronCard) padronCard.classList.remove('hidden');
+            await this.loadPadronPage();
+        }
+    }
+
+    /* ======================================================================
+       LISTADO PAGINADO DEL PADRÓN (v_unidades_resumen_ocupacion)
+       ====================================================================== */
+    async loadPadronPage() {
+        const tbody = document.getElementById('padron-table-body');
+        const infoEl = document.getElementById('padron-pagination-info');
+        const statusEl = document.getElementById('padron-query-status');
+
+        if (tbody) {
+            tbody.innerHTML = `<tr><td colspan="7" class="text-center" style="padding:2rem;">
+                <i class="fa-solid fa-spinner fa-spin"></i> Consultando padrón en PostgreSQL...
+            </td></tr>`;
+        }
+
+        const filters = [];
+        if (this.state.categoria) {
+            filters.push({ column: 'categoria_normalizada', op: 'eq', value: this.state.categoria });
+        }
+        if (this.state.sectorCodigo) {
+            filters.push({ column: 'sector_codigo', op: 'eq', value: this.state.sectorCodigo });
+        }
+        if (this.state.grupoCodigo) {
+            filters.push({ column: 'grupo_codigo', op: 'eq', value: this.state.grupoCodigo });
+        }
+        if (this.state.estadoVencimiento) {
+            filters.push({ column: 'estado_vencimiento_calculado', op: 'eq', value: this.state.estadoVencimiento });
+        }
+        if (this.state.soloRevision) {
+            filters.push({ column: 'requiere_revision', op: 'eq', value: true });
+        }
+
+        let orFilter = null;
+        const cleanSearch = window.supabaseGateway.sanitizeFilterValue(this.state.search);
+        if (cleanSearch && this.state.searchScope === 'unidad') {
+            const pat = `%${cleanSearch}%`;
+            orFilter = `numero_original.ilike.${pat},codigo_interno.ilike.${pat},calle_original.ilike.${pat},zona_original.ilike.${pat},grupo_codigo.ilike.${pat}`;
+        }
+
+        try {
+            const pageRes = await window.supabaseGateway.queryPaginated('v_unidades_resumen_ocupacion', {
+                select: [
+                    'unidad_id', 'codigo_interno', 'numero_original',
+                    'categoria_normalizada', 'categoria_original',
+                    'sector_codigo', 'sector_nombre', 'grupo_codigo', 'numero_grupo',
+                    'zona_original', 'calle_original', 'fila_original', 'nivel_planta',
+                    'capacidad_fisica', 'capacidad_verificada', 'estado_disponibilidad',
+                    'fallecidos_activos', 'regimen_normalizado', 'fecha_vencimiento',
+                    'fecha_vencimiento_original', 'estado_vencimiento_calculado', 'requiere_revision'
+                ].join(', '),
+                page: this.state.page,
+                pageSize: this.state.pageSize,
+                filters,
+                orFilter,
+                orderBy: this.state.orderBy,
+                ascending: this.state.ascending,
+                dedupeKey: `padron:p${this.state.page}:s${this.state.pageSize}:${this.state.categoria}:${this.state.sectorCodigo}:${this.state.grupoCodigo}:${this.state.estadoVencimiento}:${this.state.soloRevision}:${this.state.orderBy}:${this.state.ascending}:${cleanSearch}`
+            });
+
+            this.currentRows = pageRes.rows;
+            this.state.total = pageRes.total;
+            this.state.totalPages = pageRes.totalPages;
+            this.state.page = Math.min(pageRes.page, pageRes.totalPages);
+
+            // Enriquecer titulares vigentes ÚNICAMENTE para las <= pageSize filas visibles (1 consulta batch)
+            await this._loadTitularesForVisibleUnits(this.currentRows.map((r) => r.unidad_id));
+
+            this._renderPadronTable();
+            this._renderPaginationControls();
+
+            if (statusEl) {
+                statusEl.textContent = `${pageRes.total.toLocaleString('es-AR')} unidades coincidentes en PostgreSQL`;
+            }
+            if (infoEl) {
+                if (pageRes.total === 0) {
+                    infoEl.textContent = 'Sin resultados para los filtros seleccionados';
+                } else {
+                    const start = (this.state.page - 1) * this.state.pageSize + 1;
+                    const end = Math.min(this.state.page * this.state.pageSize, pageRes.total);
+                    infoEl.textContent = `Mostrando ${start.toLocaleString('es-AR')}–${end.toLocaleString('es-AR')} de ${pageRes.total.toLocaleString('es-AR')} unidades (Página ${this.state.page} de ${this.state.totalPages})`;
+                }
+            }
+        } catch (err) {
+            const norm = window.supabaseGateway.normalizeError(err);
+            if (tbody) {
+                tbody.innerHTML = `<tr><td colspan="7" class="text-center" style="padding:2rem; color:#f87171;">
+                    <i class="fa-solid fa-triangle-exclamation"></i> ${this.esc(norm.message)}
+                    <div class="mt-3"><button type="button" class="btn btn-outline btn-sm" onclick="padronManager.loadPadronPage()">Reintentar</button></div>
+                </td></tr>`;
+            }
+            window.ui?.showNotification(norm.message, 'error');
+        }
+    }
+
+    async _loadTitularesForVisibleUnits(unidadIds) {
+        this.titularesByUnidad.clear();
+        if (!unidadIds || !unidadIds.length) return;
+
+        const res = await window.supabaseGateway.execute(
+            (client) => client
+                .from('unidad_titulares')
+                .select('unidad_id, rol_titularidad, titular:titulares(id, nombre_completo, telefono_principal, telefono_original)')
+                .in('unidad_id', unidadIds)
+                .eq('es_vigente', true),
+            { dedupeKey: `padron:titulares:${unidadIds.join(',').slice(0, 120)}`, requireAuth: true }
+        );
+
+        (res.data || []).forEach((row) => {
+            if (!row.titular) return;
+            const list = this.titularesByUnidad.get(row.unidad_id) || [];
+            list.push(row);
+            this.titularesByUnidad.set(row.unidad_id, list);
+        });
+    }
+
+    _renderPadronTable() {
+        const tbody = document.getElementById('padron-table-body');
+        if (!tbody) return;
+
+        if (!this.currentRows.length) {
+            tbody.innerHTML = `<tr><td colspan="7" class="text-center text-muted" style="padding:2.5rem;">
+                <i class="fa-solid fa-magnifying-glass" style="font-size:1.5rem; margin-bottom:0.5rem; display:block;"></i>
+                No se encontraron unidades funerarias con los criterios actuales.
+            </td></tr>`;
+            return;
+        }
+
+        const writable = this.canWrite();
+        tbody.innerHTML = this.currentRows.map((u) => {
+            const tits = this.titularesByUnidad.get(u.unidad_id) || [];
+            const primaryTit = tits.find((t) => t.rol_titularidad === 'titular_principal') || tits[0];
+            const titHtml = primaryTit && primaryTit.titular
+                ? `<div class="padron-cell-main">${this.esc(primaryTit.titular.nombre_completo)}</div>
+                   <div class="padron-cell-sub">${
+                       primaryTit.titular.telefono_principal || primaryTit.titular.telefono_original
+                           ? `<i class="fa-solid fa-phone" style="font-size:0.72rem;"></i> ${this.esc(primaryTit.titular.telefono_principal || primaryTit.titular.telefono_original)}`
+                           : 'Sin teléfono'
+                   }${tits.length > 1 ? ` · +${tits.length - 1} más` : ''}</div>`
+                : '<span class="text-muted text-sm">Sin titular vigente</span>';
+
+            const ubicParts = [];
+            if (u.sector_nombre) ubicParts.push(u.sector_nombre);
+            if (u.grupo_codigo) ubicParts.push(u.grupo_codigo);
+            if (u.zona_original && (!u.sector_nombre || !u.sector_nombre.toLowerCase().includes(u.zona_original.toLowerCase()))) {
+                ubicParts.push(`Zona ${u.zona_original}`);
+            }
+            if (u.calle_original) ubicParts.push(`Calle ${u.calle_original}`);
+            if (u.fila_original) ubicParts.push(`Fila ${u.fila_original}`);
+            if (u.nivel_planta) ubicParts.push(u.nivel_planta);
+            const ubicHtml = ubicParts.length
+                ? `<div class="padron-cell-main">${this.esc(ubicParts.slice(0, 2).join(' · '))}</div>
+                   ${ubicParts.length > 2 ? `<div class="padron-cell-sub">${this.esc(ubicParts.slice(2).join(' · '))}</div>` : ''}`
+                : '<span class="text-muted text-sm">Sin ubicación asignada</span>';
+
+            const capText = u.capacidad_fisica !== null && u.capacidad_fisica !== undefined
+                ? ` / Cap. ${u.capacidad_fisica}${u.capacidad_verificada ? '' : ' (sin verificar)'}`
+                : ' · Cap. s/d';
+
+            const vencBadge = this._formatVencimientoBadge(u.estado_vencimiento_calculado);
+            const fechaSub = u.estado_vencimiento_calculado === 'perpetuo'
+                ? 'A perpetuidad'
+                : (u.fecha_vencimiento ? this._formatDate(u.fecha_vencimiento) : (u.fecha_vencimiento_original || 'Sin fecha'));
+
+            const revBadge = u.requiere_revision
+                ? '<span class="padron-mini-flag" title="Marcado para revisión administrativa"><i class="fa-solid fa-flag"></i> Rev.</span>'
+                : '';
+
+            return `<tr>
+                <td>
+                    <div class="padron-cell-main" style="font-weight:700;">${this.esc(u.numero_original || 'S/N')} ${revBadge}</div>
+                    <div class="padron-cell-sub"><code>${this.esc(u.codigo_interno || '')}</code></div>
+                </td>
+                <td>
+                    ${this._formatCategoriaBadge(u.categoria_normalizada)}
+                    ${u.categoria_original ? `<div class="padron-cell-sub">${this.esc(u.categoria_original)}</div>` : ''}
+                </td>
+                <td>${ubicHtml}</td>
+                <td>${titHtml}</td>
+                <td>
+                    <div class="padron-cell-main"><strong>${u.fallecidos_activos ?? 0}</strong> alojados</div>
+                    <div class="padron-cell-sub">${this.esc(this._formatDisponibilidadLabel(u.estado_disponibilidad))}${this.esc(capText)}</div>
+                </td>
+                <td>
+                    ${vencBadge}
+                    <div class="padron-cell-sub">${this.esc(fechaSub)}</div>
+                </td>
+                <td>
+                    <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                        <button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openUnitDetail('${this.esc(u.unidad_id)}')" title="Abrir ficha completa">
+                            <i class="fa-solid fa-eye"></i> Ficha
+                        </button>
+                        ${writable ? `<button type="button" class="btn btn-secondary btn-sm" onclick="padronManager.openEditUnitModal('${this.esc(u.unidad_id)}')" title="Editar unidad">
+                            <i class="fa-solid fa-pen"></i>
+                        </button>` : ''}
+                    </div>
+                </td>
+            </tr>`;
+        }).join('');
+    }
+
+    _renderPaginationControls() {
+        const prevBtn = document.getElementById('padron-btn-prev');
+        const nextBtn = document.getElementById('padron-btn-next');
+        const pageLabel = document.getElementById('padron-page-indicator');
+
+        if (prevBtn) prevBtn.disabled = this.state.page <= 1;
+        if (nextBtn) nextBtn.disabled = this.state.page >= this.state.totalPages;
+        if (pageLabel) pageLabel.textContent = `${this.state.page} / ${this.state.totalPages}`;
+    }
+
+    goToPage(delta) {
+        const next = Math.min(Math.max(1, this.state.page + delta), this.state.totalPages);
+        if (next === this.state.page) return;
+        this.state.page = next;
+        this.loadPadronPage();
+    }
+
+    /* ======================================================================
+       BUSCADOR UNIFICADO DEL LADO DE POSTGRESQL (UNIDADES, TITULARES, FALLECIDOS)
+       ====================================================================== */
+    async runUnifiedSearch(cleanTerm, scope) {
+        const container = document.getElementById('padron-unified-results');
+        const statusEl = document.getElementById('padron-query-status');
+        if (!container) return;
+
+        container.innerHTML = `<div class="card text-center" style="padding:2rem;">
+            <i class="fa-solid fa-spinner fa-spin"></i> Buscando "${this.esc(cleanTerm)}" en PostgreSQL (índices GIN pg_trgm)...
+        </div>`;
+
+        const pat = `%${cleanTerm}%`;
+        const limit = scope === 'todo' ? 12 : 30;
+        const gw = window.supabaseGateway;
+
+        try {
+            const tasks = {
+                unidades: (scope === 'todo' || scope === 'unidad')
+                    ? gw.execute(
+                        (client) => client
+                            .from('v_unidades_resumen_ocupacion')
+                            .select('unidad_id, codigo_interno, numero_original, categoria_normalizada, sector_nombre, grupo_codigo, zona_original, calle_original, fallecidos_activos, estado_vencimiento_calculado', { count: 'exact' })
+                            .or(`numero_original.ilike.${pat},codigo_interno.ilike.${pat},calle_original.ilike.${pat},zona_original.ilike.${pat},grupo_codigo.ilike.${pat}`)
+                            .order('numero_original', { ascending: true })
+                            .limit(limit),
+                        { dedupeKey: `search:u:${scope}:${cleanTerm}`, requireAuth: true }
+                    )
+                    : Promise.resolve({ data: [], count: 0 }),
+
+                titulares: (scope === 'todo' || scope === 'titular')
+                    ? gw.execute(
+                        (client) => client
+                            .from('titulares')
+                            .select('id, nombre_completo, telefono_principal, telefono_original, direccion, dni_cuit, unidad_titulares(es_vigente, rol_titularidad, unidad:unidades_funerarias(id, numero_original, codigo_interno, categoria_normalizada))', { count: 'exact' })
+                            .or(`nombre_completo.ilike.${pat},telefono_principal.ilike.${pat},telefono_original.ilike.${pat},direccion.ilike.${pat},dni_cuit.ilike.${pat}`)
+                            .order('nombre_completo', { ascending: true })
+                            .limit(limit),
+                        { dedupeKey: `search:t:${scope}:${cleanTerm}`, requireAuth: true }
+                    )
+                    : Promise.resolve({ data: [], count: 0 }),
+
+                fallecidos: (scope === 'todo' || scope === 'fallecido')
+                    ? gw.execute(
+                        (client) => client
+                            .from('fallecidos')
+                            .select('id, nombre_completo, texto_original_celda, dni, ocupaciones_fallecidos(activa, posicion_orden, unidad:unidades_funerarias(id, numero_original, codigo_interno, categoria_normalizada))', { count: 'exact' })
+                            .or(`nombre_completo.ilike.${pat},texto_original_celda.ilike.${pat},dni.ilike.${pat}`)
+                            .order('nombre_completo', { ascending: true })
+                            .limit(limit),
+                        { dedupeKey: `search:f:${scope}:${cleanTerm}`, requireAuth: true }
+                    )
+                    : Promise.resolve({ data: [], count: 0 })
+            };
+
+            const [uRes, tRes, fRes] = await Promise.all([tasks.unidades, tasks.titulares, tasks.fallecidos]);
+            const uRows = uRes.data || [];
+            const tRows = tRes.data || [];
+            const fRows = fRes.data || [];
+            const totalHits = (uRes.count || 0) + (tRes.count || 0) + (fRes.count || 0);
+
+            if (statusEl) {
+                statusEl.textContent = `Búsqueda "${cleanTerm}": ${totalHits.toLocaleString('es-AR')} coincidencias en PostgreSQL`;
+            }
+
+            if (totalHits === 0) {
+                container.innerHTML = `<div class="card text-center" style="padding:2.5rem;">
+                    <i class="fa-solid fa-magnifying-glass text-muted" style="font-size:2rem; margin-bottom:0.75rem;"></i>
+                    <h4>Sin coincidencias para "${this.esc(cleanTerm)}"</h4>
+                    <p class="text-sm text-muted mt-3">Probá con otro apellido, número alfanumérico, teléfono o ampliá el alcance de búsqueda.</p>
+                </div>`;
+                return;
+            }
+
+            let html = '';
+
+            if (scope === 'todo' || scope === 'unidad') {
+                html += this._renderSearchGroup(
+                    'Unidades Funerarias coincidentes',
+                    'fa-monument',
+                    uRes.count || 0,
+                    uRows.map((u) => `
+                        <div class="search-result-row">
+                            <div>
+                                <strong>${this.esc(u.numero_original || 'S/N')}</strong>
+                                ${this._formatCategoriaBadge(u.categoria_normalizada)}
+                                ${this._formatVencimientoBadge(u.estado_vencimiento_calculado)}
+                                <div class="padron-cell-sub">
+                                    <code>${this.esc(u.codigo_interno || '')}</code>
+                                    ${u.sector_nombre ? ` · ${this.esc(u.sector_nombre)}` : ''}
+                                    ${u.grupo_codigo ? ` · ${this.esc(u.grupo_codigo)}` : ''}
+                                    ${u.calle_original ? ` · Calle ${this.esc(u.calle_original)}` : ''}
+                                    · ${u.fallecidos_activos ?? 0} alojados
+                                </div>
+                            </div>
+                            <button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openUnitDetail('${this.esc(u.unidad_id)}')">
+                                <i class="fa-solid fa-eye"></i> Ver Ficha
+                            </button>
+                        </div>
+                    `).join('')
+                );
+            }
+
+            if (scope === 'todo' || scope === 'titular') {
+                html += this._renderSearchGroup(
+                    'Titulares y Responsables coincidentes',
+                    'fa-user-tie',
+                    tRes.count || 0,
+                    tRows.map((t) => {
+                        const rels = t.unidad_titulares || [];
+                        const unitButtons = rels.map((rel) => {
+                            if (!rel.unidad) return '';
+                            return `<button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openUnitDetail('${this.esc(rel.unidad.id)}')">
+                                <i class="fa-solid fa-arrow-up-right-from-square"></i> ${this.esc(this._formatCategoriaShort(rel.unidad.categoria_normalizada))} ${this.esc(rel.unidad.numero_original || 'S/N')}${rel.es_vigente ? '' : ' (Hist.)'}
+                            </button>`;
+                        }).join('');
+
+                        return `<div class="search-result-row">
+                            <div>
+                                <strong>${this.esc(t.nombre_completo)}</strong>
+                                <div class="padron-cell-sub">
+                                    ${t.telefono_principal || t.telefono_original ? `<i class="fa-solid fa-phone"></i> ${this.esc(t.telefono_principal || t.telefono_original)} · ` : ''}
+                                    ${t.direccion ? `<i class="fa-solid fa-location-dot"></i> ${this.esc(t.direccion)}` : 'Sin dirección'}
+                                    ${t.dni_cuit ? ` · DNI/CUIT: ${this.esc(t.dni_cuit)}` : ''}
+                                </div>
+                            </div>
+                            <div style="display:flex; gap:0.4rem; flex-wrap:wrap; justify-content:flex-end;">
+                                ${unitButtons || '<span class="text-muted text-sm">Sin unidad vinculada</span>'}
+                            </div>
+                        </div>`;
+                    }).join('')
+                );
+            }
+
+            if (scope === 'todo' || scope === 'fallecido') {
+                html += this._renderSearchGroup(
+                    'Fallecidos coincidentes',
+                    'fa-person-praying',
+                    fRes.count || 0,
+                    fRows.map((f) => {
+                        const ocus = f.ocupaciones_fallecidos || [];
+                        const unitButtons = ocus.map((o) => {
+                            if (!o.unidad) return '';
+                            return `<button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openUnitDetail('${this.esc(o.unidad.id)}')">
+                                <i class="fa-solid fa-location-crosshairs"></i> ${this.esc(this._formatCategoriaShort(o.unidad.categoria_normalizada))} ${this.esc(o.unidad.numero_original || 'S/N')}${o.activa ? '' : ' (Hist.)'}
+                            </button>`;
+                        }).join('');
+
+                        return `<div class="search-result-row">
+                            <div>
+                                <strong>${this.esc(f.nombre_completo)}</strong>
+                                <div class="padron-cell-sub">
+                                    ${f.texto_original_celda && f.texto_original_celda !== f.nombre_completo ? `Texto origen: "${this.esc(f.texto_original_celda)}" · ` : ''}
+                                    ${f.dni ? `DNI: ${this.esc(f.dni)} · ` : ''}
+                                    ${ocus.some((o) => o.activa) ? 'Ubicación activa registrada' : 'Sin ocupación activa'}
+                                </div>
+                            </div>
+                            <div style="display:flex; gap:0.4rem; flex-wrap:wrap; justify-content:flex-end;">
+                                ${unitButtons || '<span class="text-muted text-sm">Sin unidad asociada</span>'}
+                            </div>
+                        </div>`;
+                    }).join('')
+                );
+            }
+
+            container.innerHTML = html;
+        } catch (err) {
+            const norm = window.supabaseGateway.normalizeError(err);
+            container.innerHTML = `<div class="card text-center" style="padding:2rem; color:#f87171;">
+                <i class="fa-solid fa-triangle-exclamation"></i> ${this.esc(norm.message)}
+            </div>`;
+        }
+    }
+
+    _renderSearchGroup(title, icon, totalCount, rowsHtml) {
+        return `<div class="card" style="margin-bottom:1rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem; gap:0.5rem; flex-wrap:wrap;">
+                <h3 style="margin:0; font-size:1.02rem;"><i class="fa-solid ${icon}" style="color:#0284c7; margin-right:6px;"></i> ${this.esc(title)}</h3>
+                <span class="tag-status blue">${totalCount.toLocaleString('es-AR')} encontradas</span>
+            </div>
+            ${rowsHtml || '<p class="text-sm text-muted">Sin coincidencias en esta categoría.</p>'}
+        </div>`;
+    }
+
+    /* ======================================================================
+       FICHA INTEGRAL DE UNIDAD FUNERARIA (CARGA BAJO DEMANDA)
+       ====================================================================== */
+    async openUnitDetail(unidadId) {
+        if (!unidadId) return;
+        const bodyEl = document.getElementById('unidad-detalle-body');
+        const titleEl = document.getElementById('unidad-detalle-title');
+        const actionsEl = document.getElementById('unidad-detalle-header-actions');
+
+        if (titleEl) titleEl.innerHTML = '<i class="fa-solid fa-monument"></i> Cargando ficha...';
+        if (actionsEl) actionsEl.innerHTML = '';
+        if (bodyEl) {
+            bodyEl.innerHTML = '<div class="text-center" style="padding:2.5rem;"><i class="fa-solid fa-spinner fa-spin"></i> Consultando ficha completa en PostgreSQL...</div>';
+        }
+        window.ui?.openModal('modal-unidad-detalle');
+
+        try {
+            const gw = window.supabaseGateway;
+            const [uRes, tRes, oRes, cRes] = await Promise.all([
+                gw.execute(
+                    (client) => client
+                        .from('unidades_funerarias')
+                        .select('*, sector:sectores(id, codigo, nombre), grupo:grupos_galerias(id, codigo, numero_grupo, nombre, planta_nivel)')
+                        .eq('id', unidadId)
+                        .single(),
+                    { dedupeKey: `detail:u:${unidadId}`, requireAuth: true }
+                ),
+                gw.execute(
+                    (client) => client
+                        .from('unidad_titulares')
+                        .select('*, titular:titulares(*)')
+                        .eq('unidad_id', unidadId)
+                        .order('es_vigente', { ascending: false })
+                        .order('created_at', { ascending: false }),
+                    { dedupeKey: `detail:t:${unidadId}`, requireAuth: true }
+                ),
+                gw.execute(
+                    (client) => client
+                        .from('ocupaciones_fallecidos')
+                        .select('*, fallecido:fallecidos(*)')
+                        .eq('unidad_id', unidadId)
+                        .order('activa', { ascending: false })
+                        .order('posicion_orden', { ascending: true }),
+                    { dedupeKey: `detail:o:${unidadId}`, requireAuth: true }
+                ),
+                gw.execute(
+                    (client) => client
+                        .from('concesiones_alquileres')
+                        .select('*')
+                        .eq('unidad_id', unidadId)
+                        .order('es_vigente', { ascending: false })
+                        .order('created_at', { ascending: false }),
+                    { dedupeKey: `detail:c:${unidadId}`, requireAuth: true }
+                )
+            ]);
+
+            this.activeDetail = {
+                unidad: uRes.data,
+                titulares: tRes.data || [],
+                ocupaciones: oRes.data || [],
+                concesiones: cRes.data || []
+            };
+            this._renderUnitDetailModal();
+        } catch (err) {
+            const norm = window.supabaseGateway.normalizeError(err);
+            if (bodyEl) {
+                bodyEl.innerHTML = `<div class="text-center" style="padding:2rem; color:#f87171;">
+                    <i class="fa-solid fa-triangle-exclamation"></i> ${this.esc(norm.message)}
+                </div>`;
+            }
+        }
+    }
+
+    _renderUnitDetailModal() {
+        const d = this.activeDetail;
+        if (!d || !d.unidad) return;
+        const u = d.unidad;
+        const writable = this.canWrite();
+
+        const titleEl = document.getElementById('unidad-detalle-title');
+        const actionsEl = document.getElementById('unidad-detalle-header-actions');
+        const bodyEl = document.getElementById('unidad-detalle-body');
+
+        if (titleEl) {
+            titleEl.innerHTML = `<i class="fa-solid fa-monument" style="color:#0284c7;"></i> ${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(u.numero_original || 'S/N')}`;
+        }
+        if (actionsEl) {
+            actionsEl.innerHTML = writable
+                ? `<button type="button" class="btn btn-primary btn-sm" onclick="padronManager.openEditUnitModal('${this.esc(u.id)}')">
+                        <i class="fa-solid fa-pen"></i> Editar Unidad
+                   </button>`
+                : '<span class="tag-status gray">Solo lectura</span>';
+        }
+
+        const vigentesTit = d.titulares.filter((x) => x.es_vigente);
+        const historicosTit = d.titulares.filter((x) => !x.es_vigente);
+        const activosFal = d.ocupaciones.filter((x) => x.activa);
+        const historicosFal = d.ocupaciones.filter((x) => !x.activa);
+        const concesionVig = d.concesiones.find((x) => x.es_vigente) || d.concesiones[0];
+
+        const renderTitularCard = (rel, isCurrent) => {
+            const t = rel.titular || {};
+            return `<div class="detail-subcard">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem; flex-wrap:wrap;">
+                    <div>
+                        <strong>${this.esc(t.nombre_completo || 'Sin nombre')}</strong>
+                        <span class="tag-status ${isCurrent ? 'green' : 'gray'}" style="margin-left:6px;">${this.esc(this._formatRolTitularidad(rel.rol_titularidad))}</span>
+                    </div>
+                    ${writable ? `<div style="display:flex; gap:0.4rem;">
+                        <button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openEditTitularModal('${this.esc(t.id)}')">
+                            <i class="fa-solid fa-user-pen"></i> Editar datos
+                        </button>
+                        ${isCurrent ? `<button type="button" class="btn btn-outline btn-sm" style="color:#f59e0b; border-color:rgba(245,158,11,0.4);" onclick="padronManager.openCloseTitularidadModal('${this.esc(rel.id)}', '${this.esc(t.nombre_completo || '')}')">
+                            <i class="fa-solid fa-clock-rotate-left"></i> Cerrar vigencia
+                        </button>` : ''}
+                    </div>` : ''}
+                </div>
+                <div class="detail-meta-grid">
+                    <div><span>Teléfono:</span> ${this.esc(t.telefono_principal || t.telefono_original || '—')}${t.telefono_secundario ? ` / ${this.esc(t.telefono_secundario)}` : ''}</div>
+                    <div><span>Dirección:</span> ${this.esc(t.direccion || '—')}${t.codigo_postal ? ` (CP ${this.esc(t.codigo_postal)})` : ''}</div>
+                    <div><span>DNI / CUIT:</span> ${this.esc(t.dni_cuit || '—')}</div>
+                    <div><span>Email:</span> ${this.esc(t.email || '—')}</div>
+                    ${!isCurrent ? `<div><span>Fin vigencia:</span> ${this.esc(this._formatDate(rel.fecha_fin) || '—')} (${this.esc(rel.motivo_cambio || 'Sin motivo')})</div>` : ''}
+                    ${t.observaciones ? `<div style="grid-column:1/-1;"><span>Observaciones:</span> ${this.esc(t.observaciones)}</div>` : ''}
+                </div>
+            </div>`;
+        };
+
+        if (bodyEl) {
+            bodyEl.innerHTML = `
+                <!-- 1. IDENTIFICACIÓN Y UBICACIÓN -->
+                <div class="detail-section">
+                    <div class="detail-section-header">
+                        <h4><i class="fa-solid fa-location-dot" style="color:#0284c7;"></i> Identificación, Ubicación y Capacidad</h4>
+                        ${u.requiere_revision ? '<span class="tag-status yellow"><i class="fa-solid fa-flag"></i> Requiere revisión</span>' : ''}
+                    </div>
+                    <div class="detail-meta-grid">
+                        <div><span>Número original:</span> <strong>${this.esc(u.numero_original || 'S/N')}</strong></div>
+                        <div><span>Código interno:</span> <code>${this.esc(u.codigo_interno || '—')}</code></div>
+                        <div><span>Categoría normalizada:</span> ${this._formatCategoriaBadge(u.categoria_normalizada)}</div>
+                        <div><span>Categoría original:</span> ${this.esc(u.categoria_original || '—')}</div>
+                        <div><span>Sector:</span> ${this.esc(u.sector?.nombre || 'Sin asignar')}</div>
+                        <div><span>Grupo / Galería:</span> ${this.esc(u.grupo ? `${u.grupo.codigo} (${u.grupo.nombre})` : (u.grupo_original || '—'))}</div>
+                        <div><span>Zona original:</span> ${this.esc(u.zona_original || '—')}</div>
+                        <div><span>Calle / Fila / Planta:</span> ${this.esc([u.calle_original && `Calle ${u.calle_original}`, u.fila_original && `Fila ${u.fila_original}`, u.nivel_planta].filter(Boolean).join(' · ') || '—')}</div>
+                        <div><span>Estado disponibilidad:</span> <strong>${this.esc(this._formatDisponibilidadLabel(u.estado_disponibilidad))}</strong></div>
+                        <div><span>Capacidad física:</span> ${u.capacidad_fisica !== null && u.capacidad_fisica !== undefined ? `${u.capacidad_fisica} (${u.capacidad_verificada ? 'verificada' : 'sin verificar'})` : 'No definida'} · <strong>${activosFal.length}</strong> fallecidos alojados</div>
+                        ${u.dato_col_extra_original ? `<div style="grid-column:1/-1;"><span>Columna Concesiones (original):</span> ${this.esc(u.dato_col_extra_original)}</div>` : ''}
+                        ${u.observaciones ? `<div style="grid-column:1/-1;"><span>Observaciones:</span> ${this.esc(u.observaciones)}</div>` : ''}
+                        <div style="grid-column:1/-1; font-size:0.78rem; color:var(--text-muted);">
+                            <span>Trazabilidad de origen:</span> ${this.esc(u.origen_planilla ? `${u.origen_planilla} · Hoja ${u.origen_hoja || '—'} · Fila ${u.origen_fila || '—'}` : 'Alta directa en Supabase')}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. TITULARES Y RESPONSABLES -->
+                <div class="detail-section">
+                    <div class="detail-section-header">
+                        <h4><i class="fa-solid fa-users" style="color:#10b981;"></i> Titulares y Responsables (${vigentesTit.length} vigentes)</h4>
+                        ${writable ? `<button type="button" class="btn btn-secondary btn-sm" onclick="padronManager.openLinkTitularModal('${this.esc(u.id)}')">
+                            <i class="fa-solid fa-user-plus"></i> Vincular / Nuevo Titular
+                        </button>` : ''}
+                    </div>
+                    ${vigentesTit.length
+                        ? vigentesTit.map((r) => renderTitularCard(r, true)).join('')
+                        : '<p class="text-sm text-muted">No hay titulares vigentes asociados a esta unidad.</p>'}
+                    ${historicosTit.length ? `
+                        <details class="mt-3">
+                            <summary class="text-sm text-muted" style="cursor:pointer;">Ver historial de titularidad anterior (${historicosTit.length})</summary>
+                            <div style="margin-top:0.65rem;">${historicosTit.map((r) => renderTitularCard(r, false)).join('')}</div>
+                        </details>
+                    ` : ''}
+                </div>
+
+                <!-- 3. FALLECIDOS ALOJADOS -->
+                <div class="detail-section">
+                    <div class="detail-section-header">
+                        <h4><i class="fa-solid fa-box-archive" style="color:#f59e0b;"></i> Fallecidos Alojados (${activosFal.length} actuales)</h4>
+                        <span class="text-sm text-muted">Movimientos transaccionales en Etapa 4.3</span>
+                    </div>
+                    ${activosFal.length
+                        ? `<div class="detail-list">${activosFal.map((o, idx) => {
+                            const f = o.fallecido || {};
+                            return `<div class="detail-list-item">
+                                <div>
+                                    <strong>${idx + 1}. ${this.esc(f.nombre_completo || 'Sin nombre')}</strong>
+                                    ${f.texto_original_celda && f.texto_original_celda !== f.nombre_completo ? `<div class="padron-cell-sub">Texto original celda: "${this.esc(f.texto_original_celda)}"</div>` : ''}
+                                </div>
+                                <div class="padron-cell-sub">
+                                    ${f.dni ? `DNI ${this.esc(f.dni)} · ` : ''}
+                                    ${o.fecha_ingreso ? `Ingreso: ${this.esc(this._formatDate(o.fecha_ingreso))}` : (o.fecha_ingreso_original || 'Fecha ingreso s/d')}
+                                </div>
+                            </div>`;
+                        }).join('')}</div>`
+                        : '<p class="text-sm text-muted">Sin fallecidos registrados actualmente en esta unidad.</p>'}
+                    ${historicosFal.length ? `
+                        <details class="mt-3">
+                            <summary class="text-sm text-muted" style="cursor:pointer;">Ver ocupaciones históricas anteriores (${historicosFal.length})</summary>
+                            <div class="detail-list" style="margin-top:0.5rem;">${historicosFal.map((o) => `
+                                <div class="detail-list-item">
+                                    <strong>${this.esc(o.fallecido?.nombre_completo || 'Sin nombre')}</strong>
+                                    <span class="padron-cell-sub">Egreso: ${this.esc(this._formatDate(o.fecha_egreso) || '—')} (${this.esc(o.motivo_egreso || 'Sin motivo')})</span>
+                                </div>
+                            `).join('')}</div>
+                        </details>
+                    ` : ''}
+                </div>
+
+                <!-- 4. CONCESIÓN / ALQUILER VIGENTE -->
+                <div class="detail-section">
+                    <div class="detail-section-header">
+                        <h4><i class="fa-solid fa-file-contract" style="color:#8b5cf6;"></i> Concesión y Vencimiento</h4>
+                        <span class="text-sm text-muted">Gestión de renovaciones en Etapa 4.3</span>
+                    </div>
+                    ${concesionVig ? `<div class="detail-meta-grid">
+                        <div><span>Régimen normalizado:</span> <strong>${this.esc(concesionVig.regimen_normalizado || 'desconocido')}</strong></div>
+                        <div><span>Régimen original:</span> ${this.esc(concesionVig.regimen_original || '—')}</div>
+                        <div><span>Fecha inicio:</span> ${this.esc(this._formatDate(concesionVig.fecha_inicio) || '—')}</div>
+                        <div><span>Fecha vencimiento:</span> ${this.esc(this._formatDate(concesionVig.fecha_vencimiento) || '—')}${concesionVig.fecha_vencimiento_valida === false ? ' <span class="tag-status red">Dato inválido</span>' : ''}</div>
+                        ${concesionVig.fecha_vencimiento_original ? `<div><span>Valor original vencimiento:</span> <code>${this.esc(concesionVig.fecha_vencimiento_original)}</code></div>` : ''}
+                        <div><span>Estado administrativo:</span> ${this.esc(concesionVig.estado_administrativo || '—')}</div>
+                    </div>` : '<p class="text-sm text-muted">Sin concesión registrada.</p>'}
+                </div>
+            `;
+        }
+    }
+
+    /* ======================================================================
+       ALTA Y EDICIÓN DE UNIDAD FUNERARIA (SOLO OPERADOR / ADMINISTRADOR)
+       ====================================================================== */
+    openCreateUnitModal() {
+        if (!this.canWrite()) {
+            window.ui?.showNotification('Tu rol es de Solo Consulta: no podés dar de alta unidades.', 'error');
+            return;
+        }
+        this._editingUnidadId = null;
+        const title = document.getElementById('unidad-form-title');
+        if (title) title.innerHTML = '<i class="fa-solid fa-plus"></i> Nueva Unidad Funeraria';
+
+        const form = document.getElementById('form-unidad-padron');
+        if (form) form.reset();
+        const disp = document.getElementById('uform-disponibilidad');
+        if (disp) disp.value = 'pendiente_relevamiento';
+
+        window.ui?.openModal('modal-unidad-form');
+    }
+
+    async openEditUnitModal(unidadId) {
+        if (!this.canWrite()) {
+            window.ui?.showNotification('Tu rol es de Solo Consulta: no podés modificar unidades.', 'error');
+            return;
+        }
+        try {
+            const res = await window.supabaseGateway.execute(
+                (client) => client.from('unidades_funerarias').select('*').eq('id', unidadId).single(),
+                { requireAuth: true }
+            );
+            const u = res.data;
+            if (!u) return;
+
+            this._editingUnidadId = u.id;
+            const title = document.getElementById('unidad-form-title');
+            if (title) title.innerHTML = `<i class="fa-solid fa-pen"></i> Editar Unidad N° ${this.esc(u.numero_original || 'S/N')}`;
+
+            const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ''; };
+            setVal('uform-numero-original', u.numero_original);
+            setVal('uform-categoria', u.categoria_normalizada || 'sin_especificar');
+            setVal('uform-categoria-original', u.categoria_original);
+            setVal('uform-sector-id', u.sector_id);
+            setVal('uform-grupo-id', u.grupo_id);
+            setVal('uform-zona-original', u.zona_original);
+            setVal('uform-calle-original', u.calle_original);
+            setVal('uform-fila-original', u.fila_original);
+            setVal('uform-nivel-planta', u.nivel_planta);
+            setVal('uform-capacidad', u.capacidad_fisica !== null && u.capacidad_fisica !== undefined ? String(u.capacidad_fisica) : '');
+            setVal('uform-disponibilidad', u.estado_disponibilidad || 'pendiente_relevamiento');
+            setVal('uform-observaciones', u.observaciones);
+            const capVer = document.getElementById('uform-capacidad-verificada');
+            if (capVer) capVer.checked = Boolean(u.capacidad_verificada);
+            const reqRev = document.getElementById('uform-requiere-revision');
+            if (reqRev) reqRev.checked = Boolean(u.requiere_revision);
+
+            window.ui?.openModal('modal-unidad-form');
+        } catch (err) {
+            const norm = window.supabaseGateway.normalizeError(err);
+            window.ui?.showNotification(norm.message, 'error');
+        }
+    }
+
+    async onUnitFormSubmit(event) {
+        if (event) event.preventDefault();
+        if (!this.canWrite()) {
+            window.ui?.showNotification('Operación denegada: requiere rol Operador o Administrador.', 'error');
+            return;
+        }
+
+        const getVal = (id) => (document.getElementById(id)?.value || '').trim();
+        const numeroOriginal = getVal('uform-numero-original');
+        if (!numeroOriginal) {
+            window.ui?.showNotification('El número original de la unidad es obligatorio (admite valores alfanuméricos).', 'error');
+            return;
+        }
+
+        const capStr = getVal('uform-capacidad');
+        let capacidadFisica = null;
+        if (capStr !== '') {
+            const parsed = parseInt(capStr, 10);
+            if (Number.isNaN(parsed) || parsed < 0 || parsed > 100) {
+                window.ui?.showNotification('La capacidad física debe ser un entero entre 0 y 100, o quedar vacía si se desconoce.', 'error');
+                return;
+            }
+            capacidadFisica = parsed;
+        }
+
+        const payload = {
+            numero_original: numeroOriginal,
+            categoria_normalizada: getVal('uform-categoria') || 'sin_especificar',
+            categoria_original: getVal('uform-categoria-original') || null,
+            sector_id: getVal('uform-sector-id') || null,
+            grupo_id: getVal('uform-grupo-id') || null,
+            zona_original: getVal('uform-zona-original') || null,
+            calle_original: getVal('uform-calle-original') || null,
+            fila_original: getVal('uform-fila-original') || null,
+            nivel_planta: getVal('uform-nivel-planta') || null,
+            capacidad_fisica: capacidadFisica,
+            capacidad_verificada: Boolean(document.getElementById('uform-capacidad-verificada')?.checked),
+            estado_disponibilidad: getVal('uform-disponibilidad') || 'pendiente_relevamiento',
+            observaciones: getVal('uform-observaciones') || null,
+            requiere_revision: Boolean(document.getElementById('uform-requiere-revision')?.checked)
+        };
+
+        const submitBtn = document.getElementById('uform-submit-btn');
+        if (submitBtn) submitBtn.disabled = true;
+
+        try {
+            let savedId = this._editingUnidadId;
+            if (this._editingUnidadId) {
+                await window.supabaseGateway.execute(
+                    (client) => client.from('unidades_funerarias').update(payload).eq('id', this._editingUnidadId).select('id').single(),
+                    { requireAuth: true }
+                );
+                window.ui?.showNotification('Unidad funeraria actualizada correctamente (operación auditada).', 'success');
+            } else {
+                const res = await window.supabaseGateway.execute(
+                    (client) => client.from('unidades_funerarias').insert(payload).select('id').single(),
+                    { requireAuth: true }
+                );
+                savedId = res.data?.id || null;
+                window.ui?.showNotification('Nueva unidad funeraria creada correctamente en PostgreSQL.', 'success');
+            }
+
+            window.ui?.closeModals();
+            await this.refreshView();
+            window.ui?.loadAuthenticatedSummary(true);
+            if (savedId) {
+                await this.openUnitDetail(savedId);
+            }
+        } catch (err) {
+            const norm = window.supabaseGateway.normalizeError(err);
+            window.ui?.showNotification(norm.message, 'error');
+        } finally {
+            if (submitBtn) submitBtn.disabled = false;
+        }
+    }
+
+    /* ======================================================================
+       GESTIÓN DE TITULARES Y CAMBIOS DE TITULARIDAD (CON HISTORIAL)
+       ====================================================================== */
+    async openEditTitularModal(titularId) {
+        if (!this.canWrite()) {
+            window.ui?.showNotification('Tu rol es de Solo Consulta: no podés editar titulares.', 'error');
+            return;
+        }
+        try {
+            const res = await window.supabaseGateway.execute(
+                (client) => client.from('titulares').select('*').eq('id', titularId).single(),
+                { requireAuth: true }
+            );
+            const t = res.data;
+            if (!t) return;
+
+            this._editingTitularId = t.id;
+            const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
+            setVal('tform-nombre', t.nombre_completo);
+            setVal('tform-tipo', t.tipo_persona || 'fisica');
+            setVal('tform-dni', t.dni_cuit);
+            setVal('tform-tel-principal', t.telefono_principal);
+            setVal('tform-tel-secundario', t.telefono_secundario);
+            setVal('tform-email', t.email);
+            setVal('tform-direccion', t.direccion);
+            setVal('tform-cpostal', t.codigo_postal);
+            setVal('tform-observaciones', t.observaciones);
+
+            window.ui?.openModal('modal-titular-form');
+        } catch (err) {
+            const norm = window.supabaseGateway.normalizeError(err);
+            window.ui?.showNotification(norm.message, 'error');
+        }
+    }
+
+    async onTitularFormSubmit(event) {
+        if (event) event.preventDefault();
+        if (!this.canWrite() || !this._editingTitularId) return;
+
+        const getVal = (id) => (document.getElementById(id)?.value || '').trim();
+        const nombre = getVal('tform-nombre');
+        if (!nombre) {
+            window.ui?.showNotification('El nombre completo del titular es obligatorio.', 'error');
+            return;
+        }
+
+        const payload = {
+            nombre_completo: nombre,
+            tipo_persona: getVal('tform-tipo') || 'fisica',
+            dni_cuit: getVal('tform-dni') || null,
+            telefono_principal: getVal('tform-tel-principal') || null,
+            telefono_secundario: getVal('tform-tel-secundario') || null,
+            email: getVal('tform-email') || null,
+            direccion: getVal('tform-direccion') || null,
+            codigo_postal: getVal('tform-cpostal') || null,
+            observaciones: getVal('tform-observaciones') || null
+        };
+
+        try {
+            await window.supabaseGateway.execute(
+                (client) => client.from('titulares').update(payload).eq('id', this._editingTitularId).select('id').single(),
+                { requireAuth: true }
+            );
+            window.ui?.showNotification('Datos del titular actualizados correctamente.', 'success');
+            const openUnitId = this.activeDetail?.unidad?.id;
+            window.ui?.closeModals();
+            await this.refreshView();
+            if (openUnitId) await this.openUnitDetail(openUnitId);
+        } catch (err) {
+            const norm = window.supabaseGateway.normalizeError(err);
+            window.ui?.showNotification(norm.message, 'error');
+        }
+    }
+
+    openLinkTitularModal(unidadId) {
+        if (!this.canWrite()) {
+            window.ui?.showNotification('Tu rol es de Solo Consulta: no podés vincular titulares.', 'error');
+            return;
+        }
+        this._selectedExistingTitular = null;
+        const unitField = document.getElementById('vincular-unidad-id');
+        if (unitField) unitField.value = unidadId;
+
+        const form = document.getElementById('form-vincular-titular');
+        if (form) form.reset();
+        if (unitField) unitField.value = unidadId;
+
+        const picked = document.getElementById('vincular-selected-box');
+        if (picked) picked.innerHTML = '';
+        const list = document.getElementById('vincular-search-results');
+        if (list) list.innerHTML = '';
+
+        window.ui?.openModal('modal-vincular-titular');
+    }
+
+    async searchExistingTitularesForLink(term) {
+        const list = document.getElementById('vincular-search-results');
+        if (!list) return;
+        const clean = window.supabaseGateway.sanitizeFilterValue(term);
+        if (clean.length < 2) {
+            list.innerHTML = '';
+            return;
+        }
+        try {
+            const pat = `%${clean}%`;
+            const res = await window.supabaseGateway.execute(
+                (client) => client
+                    .from('titulares')
+                    .select('id, nombre_completo, telefono_principal, direccion, dni_cuit')
+                    .or(`nombre_completo.ilike.${pat},dni_cuit.ilike.${pat},telefono_principal.ilike.${pat}`)
+                    .limit(6),
+                { dedupeKey: `link_tit:${clean}`, requireAuth: true }
+            );
+            const rows = res.data || [];
+            if (!rows.length) {
+                list.innerHTML = '<div class="text-sm text-muted" style="padding:0.4rem;">Sin coincidencias. Podés crear un nuevo titular abajo.</div>';
+                return;
+            }
+            list.innerHTML = rows.map((t) => `
+                <button type="button" class="titular-pick-item" onclick='padronManager.selectExistingTitular(${JSON.stringify({ id: t.id, nombre: t.nombre_completo, tel: t.telefono_principal || '' }).replace(/'/g, "&#39;")})'>
+                    <strong>${this.esc(t.nombre_completo)}</strong>
+                    <span class="padron-cell-sub">${this.esc(t.telefono_principal || 'Sin tel.')} · ${this.esc(t.direccion || 'Sin dir.')}</span>
+                </button>
+            `).join('');
+        } catch (_) {
+            list.innerHTML = '';
+        }
+    }
+
+    selectExistingTitular(obj) {
+        this._selectedExistingTitular = obj;
+        const box = document.getElementById('vincular-selected-box');
+        const list = document.getElementById('vincular-search-results');
+        if (list) list.innerHTML = '';
+        if (box) {
+            box.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; padding:0.5rem 0.75rem; background:rgba(16,185,129,0.12); border:1px solid #10b981; border-radius:8px; margin-bottom:0.75rem;">
+                <span class="text-sm"><i class="fa-solid fa-check"></i> Titular existente seleccionado: <strong>${this.esc(obj.nombre)}</strong></span>
+                <button type="button" class="btn btn-outline btn-sm" onclick="padronManager.clearSelectedTitular()">Quitar</button>
+            </div>`;
+        }
+    }
+
+    clearSelectedTitular() {
+        this._selectedExistingTitular = null;
+        const box = document.getElementById('vincular-selected-box');
+        if (box) box.innerHTML = '';
+    }
+
+    async onLinkTitularSubmit(event) {
+        if (event) event.preventDefault();
+        if (!this.canWrite()) return;
+
+        const getVal = (id) => (document.getElementById(id)?.value || '').trim();
+        const unidadId = getVal('vincular-unidad-id');
+        const rol = getVal('vincular-rol') || 'titular_principal';
+        const motivo = getVal('vincular-motivo') || null;
+        if (!unidadId) return;
+
+        try {
+            let titularId = this._selectedExistingTitular?.id || null;
+            if (!titularId) {
+                const nombreNuevo = getVal('vincular-nuevo-nombre');
+                if (!nombreNuevo) {
+                    window.ui?.showNotification('Seleccioná un titular existente o ingresá el nombre del nuevo titular.', 'error');
+                    return;
+                }
+                const newTitRes = await window.supabaseGateway.execute(
+                    (client) => client.from('titulares').insert({
+                        nombre_completo: nombreNuevo,
+                        telefono_principal: getVal('vincular-nuevo-tel') || null,
+                        direccion: getVal('vincular-nuevo-dir') || null,
+                        dni_cuit: getVal('vincular-nuevo-dni') || null,
+                        tipo_persona: 'fisica'
+                    }).select('id').single(),
+                    { requireAuth: true }
+                );
+                titularId = newTitRes.data.id;
+            }
+
+            await window.supabaseGateway.execute(
+                (client) => client.from('unidad_titulares').insert({
+                    unidad_id: unidadId,
+                    titular_id: titularId,
+                    rol_titularidad: rol,
+                    es_vigente: true,
+                    fecha_inicio: new Date().toISOString().slice(0, 10),
+                    motivo_cambio: motivo
+                }).select('id').single(),
+                { requireAuth: true }
+            );
+
+            window.ui?.showNotification('Titular vinculado correctamente a la unidad.', 'success');
+            window.ui?.closeModals();
+            await this.refreshView();
+            await this.openUnitDetail(unidadId);
+        } catch (err) {
+            const norm = window.supabaseGateway.normalizeError(err);
+            window.ui?.showNotification(norm.message, 'error');
+        }
+    }
+
+    openCloseTitularidadModal(relId, nombreTitular) {
+        if (!this.canWrite()) return;
+        this._closingTitularidadId = relId;
+        const nameEl = document.getElementById('cerrar-titularidad-nombre');
+        if (nameEl) nameEl.textContent = nombreTitular || 'Titular';
+        const motivoEl = document.getElementById('cerrar-titularidad-motivo');
+        if (motivoEl) motivoEl.value = '';
+        window.ui?.openModal('modal-cerrar-titularidad');
+    }
+
+    async onCloseTitularidadSubmit(event) {
+        if (event) event.preventDefault();
+        if (!this.canWrite() || !this._closingTitularidadId) return;
+
+        const motivo = (document.getElementById('cerrar-titularidad-motivo')?.value || '').trim();
+        if (!motivo) {
+            window.ui?.showNotification('Ingresá el motivo del cambio o cierre de titularidad para conservar el historial.', 'error');
+            return;
+        }
+
+        try {
+            await window.supabaseGateway.execute(
+                (client) => client
+                    .from('unidad_titulares')
+                    .update({
+                        es_vigente: false,
+                        fecha_fin: new Date().toISOString().slice(0, 10),
+                        motivo_cambio: motivo
+                    })
+                    .eq('id', this._closingTitularidadId)
+                    .select('id')
+                    .single(),
+                { requireAuth: true }
+            );
+            window.ui?.showNotification('Titularidad cerrada y conservada en el historial.', 'success');
+            const openUnitId = this.activeDetail?.unidad?.id;
+            window.ui?.closeModals();
+            await this.refreshView();
+            if (openUnitId) await this.openUnitDetail(openUnitId);
+        } catch (err) {
+            const norm = window.supabaseGateway.normalizeError(err);
+            window.ui?.showNotification(norm.message, 'error');
+        }
+    }
+
+    /* ======================================================================
+       HELPERS DE FORMATO VISUAL
+       ====================================================================== */
+    _formatCategoriaShort(cat) {
+        const map = {
+            panteon: 'Panteón',
+            nicho: 'Nicho',
+            nichera: 'Nichera',
+            tumulo: 'Túmulo',
+            parcela: 'Parcela',
+            otra: 'Otra',
+            sin_especificar: 'Sin especificar'
+        };
+        return map[cat] || cat || 'Unidad';
+    }
+
+    _formatCategoriaBadge(cat) {
+        const label = this._formatCategoriaShort(cat);
+        const clsMap = {
+            panteon: 'blue',
+            nicho: 'purple',
+            nichera: 'green',
+            tumulo: 'yellow',
+            parcela: 'blue',
+            otra: 'gray',
+            sin_especificar: 'gray'
+        };
+        const cls = clsMap[cat] || 'gray';
+        return `<span class="tag-status ${cls}">${this.esc(label)}</span>`;
+    }
+
+    _formatVencimientoBadge(estado) {
+        const map = {
+            perpetuo: ['green', 'Perpetuo'],
+            vigente: ['blue', 'Vigente'],
+            proximo_vencer: ['yellow', 'Próximo a vencer'],
+            vencido: ['red', 'Vencido'],
+            sin_fecha_definida: ['gray', 'Sin fecha'],
+            dato_invalido: ['red', 'Dato inválido']
+        };
+        const [cls, label] = map[estado] || ['gray', estado || 'Sin dato'];
+        return `<span class="tag-status ${cls}">${this.esc(label)}</span>`;
+    }
+
+    _formatDisponibilidadLabel(disp) {
+        const map = {
+            disponible: 'Disponible',
+            ocupada_parcial: 'Ocupada parcial',
+            ocupada_completa: 'Ocupada completa',
+            reservada: 'Reservada',
+            en_mantenimiento: 'En mantenimiento',
+            clausurada: 'Clausurada',
+            pendiente_relevamiento: 'Pendiente relevamiento',
+            desconocido: 'Desconocido'
+        };
+        return map[disp] || disp || 'Sin definir';
+    }
+
+    _formatRolTitularidad(rol) {
+        const map = {
+            titular_principal: 'Titular Principal',
+            cotitular: 'Cotitular',
+            responsable_contacto: 'Responsable Contacto',
+            heredero: 'Herederos / Sucesión',
+            historico: 'Histórico'
+        };
+        return map[rol] || rol || 'Titular';
+    }
+
+    _formatDate(iso) {
+        if (!iso) return '';
+        const s = String(iso).slice(0, 10);
+        const parts = s.split('-');
+        if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+        return s;
+    }
+}
+
+window.padronManager = new PadronManager();

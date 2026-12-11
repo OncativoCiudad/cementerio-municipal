@@ -126,37 +126,37 @@
                         <i class="fa-solid fa-shield-halved"></i>
                         <span>Estado y Seguridad</span>
                     </button>
-                    <button class="nav-item" data-tab="plano" title="En migración (Etapa 4.2+)">
-                        <i class="fa-solid fa-map-location-dot"></i>
-                        <span>Plano Interactivo</span>
-                        <span class="badge">Etapa 4.2</span>
-                    </button>
-                    <button class="nav-item" data-tab="panteones" title="En migración (Etapa 4.2+)">
+                    <button class="nav-item" data-tab="panteones">
                         <i class="fa-solid fa-monument"></i>
                         <span>Panteones y Nichos</span>
-                        <span class="badge">Etapa 4.2</span>
+                        <span class="badge" id="badge-padron-count">—</span>
                     </button>
-                    <button class="nav-item" data-tab="cuerpos" title="En migración (Etapa 4.2+)">
+                    <button class="nav-item" data-tab="cuerpos" title="En migración (Etapa 4.3)">
                         <i class="fa-solid fa-box-archive"></i>
                         <span>Gestión de Restos</span>
-                        <span class="badge">Etapa 4.2</span>
+                        <span class="badge">Etapa 4.3</span>
                     </button>
-                    <button class="nav-item" data-tab="alquileres" title="En migración (Etapa 4.2+)">
+                    <button class="nav-item" data-tab="alquileres" title="En migración (Etapa 4.3)">
                         <i class="fa-solid fa-clock"></i>
                         <span>Alquileres y Vencimientos</span>
-                        <span class="badge">Etapa 4.2</span>
+                        <span class="badge">Etapa 4.3</span>
                     </button>
-                    <button class="nav-item" data-tab="historico" title="En migración (Etapa 4.2+)">
+                    <button class="nav-item" data-tab="historico" title="En migración (Etapa 4.4)">
                         <i class="fa-solid fa-landmark-dome"></i>
                         <span>Relevamiento C1, C2, C3</span>
-                        <span class="badge">Etapa 4.2</span>
+                        <span class="badge">Etapa 4.4</span>
                     </button>
-                    <button class="nav-item" data-tab="inconsistencias" data-requires-role="operador" title="En migración (Etapa 4.2+)">
+                    <button class="nav-item" data-tab="plano" title="En migración (Etapa 4.4)">
+                        <i class="fa-solid fa-map-location-dot"></i>
+                        <span>Plano Interactivo</span>
+                        <span class="badge">Etapa 4.4</span>
+                    </button>
+                    <button class="nav-item" data-tab="inconsistencias" data-requires-role="operador" title="En migración (Etapa 4.4)">
                         <i class="fa-solid fa-list-check"></i>
                         <span>Inconsistencias ETL</span>
-                        <span class="badge">Etapa 4.2</span>
+                        <span class="badge">Etapa 4.4</span>
                     </button>
-                    <button class="nav-item" data-tab="auditoria" data-requires-role="administrador" title="Solo Administrador">
+                    <button class="nav-item" data-tab="auditoria" data-requires-role="administrador" title="Solo Administrador (Etapa 4.4)">
                         <i class="fa-solid fa-file-shield"></i>
                         <span>Auditoría y Usuarios</span>
                         <span class="badge">Admin</span>
@@ -186,14 +186,17 @@
             </aside>
 
             <main class="content-area">
-                <!-- PESTAÑA ACTIVA ETAPA 4.1: ESTADO DE CONEXIÓN, ROLES Y STORAGE PRIVADO -->
+                <!-- PESTAÑA: ESTADO DE CONEXIÓN, ROLES Y STORAGE PRIVADO -->
                 <section id="tab-conexion" class="tab-content active">
                     <div class="pane-header">
                         <div class="pane-title">
-                            <h2><i class="fa-solid fa-shield-halved" style="color:#0284c7;"></i> Conexión Exclusiva con Supabase — Etapa 4.1</h2>
-                            <p>Autenticación real, verificación de permisos por RLS en PostgreSQL y acceso firmado a Storage privado.</p>
+                            <h2><i class="fa-solid fa-shield-halved" style="color:#0284c7;"></i> Estado del Sistema — Etapa 4.2</h2>
+                            <p>Conexión exclusiva con Supabase, autenticación RLS y Padrón de Panteones y Nichos habilitado.</p>
                         </div>
-                        <div class="pane-controls">
+                        <div class="pane-controls" style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="ui.switchTab('panteones')">
+                                <i class="fa-solid fa-monument"></i> Abrir Padrón y Buscador
+                            </button>
                             <button type="button" class="btn btn-primary btn-sm" onclick="ui.loadAuthenticatedSummary(true)">
                                 <i class="fa-solid fa-arrows-rotate"></i> Verificar Conexión
                             </button>
@@ -213,20 +216,20 @@
 
                     <!-- Conteos livianos HEAD (cero descarga masiva) -->
                     <div class="cards-grid" style="margin-bottom: 1.25rem;">
-                        <div class="card">
+                        <div class="card" style="cursor:pointer;" onclick="ui.switchTab('panteones')" title="Ir al Padrón de Panteones y Nichos">
                             <small class="text-muted">Unidades Funerarias</small>
                             <div id="kpi-unidades" class="metric-val">—</div>
-                            <small class="text-muted">Consulta HEAD paginable</small>
+                            <small class="text-muted">Padrón paginado activo →</small>
                         </div>
                         <div class="card">
                             <small class="text-muted">Fallecidos Registrados</small>
                             <div id="kpi-fallecidos" class="metric-val">—</div>
-                            <small class="text-muted">PostgreSQL + RLS</small>
+                            <small class="text-muted">Buscador unificado activo</small>
                         </div>
                         <div class="card">
                             <small class="text-muted">Relevamiento Histórico (C1–C3)</small>
                             <div id="kpi-historico" class="metric-val">—</div>
-                            <small class="text-muted">Módulo patrimonial</small>
+                            <small class="text-muted">Módulo patrimonial (Etapa 4.4)</small>
                         </div>
                         <div class="card">
                             <small class="text-muted">Fotografías en Storage Privado</small>
@@ -245,11 +248,14 @@
                         </div>
                     </div>
 
-                    <!-- Prueba controlada de URL firmada (miniatura WebP + original bajo demanda) -->
+                    <!-- Prueba controlada de URL firmada (pendiente de verificación personal de fotografías) -->
                     <div class="card">
                         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:0.85rem;">
                             <div>
-                                <h3 style="margin:0;"><i class="fa-solid fa-lock" style="color:#8b5cf6;"></i> Verificación de Storage Privado (URLs Firmadas)</h3>
+                                <h3 style="margin:0;">
+                                    <i class="fa-solid fa-lock" style="color:#8b5cf6;"></i> Verificación de Storage Privado (URLs Firmadas)
+                                    <span class="tag-status yellow" style="margin-left:8px;">Pendiente verificación personal</span>
+                                </h3>
                                 <p class="text-sm text-muted">Solicita 1 miniatura WebP temporal (TTL 180 s) bajo demanda; el original JPEG solo se solicita al abrirlo.</p>
                             </div>
                             <button type="button" class="btn btn-secondary btn-sm" onclick="ui.testPrivateStorageThumbnail()">
@@ -262,51 +268,173 @@
                     </div>
                 </section>
 
-                <!-- MÓDULOS EN TRANSICIÓN (DESHABILITADOS EN ETAPA 4.1 PARA EVITAR MOSTRAR DATOS LEGADOS) -->
-                <section id="tab-plano" class="tab-content" style="display:none;">
-                    <div class="card text-center" style="padding:3rem;">
-                        <i class="fa-solid fa-map-location-dot" style="font-size:2.5rem; color:#38bdf8; margin-bottom:1rem;"></i>
-                        <h3>Plano Interactivo — En migración a Supabase (Etapa 4.2)</h3>
-                        <p class="text-muted mt-3">Este módulo se encuentra deshabilitado temporalmente en la rama de desarrollo para evitar mostrar datos antiguos de Google Sheets o localStorage. Se habilitará conectado a PostgreSQL con los 30 grupos reales.</p>
-                    </div>
-                </section>
-
+                <!-- PESTAÑA ACTIVA ETAPA 4.2: PADRÓN DE PANTEONES, NICHOS, TITULARES Y BUSCADOR UNIFICADO -->
                 <section id="tab-panteones" class="tab-content" style="display:none;">
-                    <div class="card text-center" style="padding:3rem;">
-                        <i class="fa-solid fa-monument" style="font-size:2.5rem; color:#84cc16; margin-bottom:1rem;"></i>
-                        <h3>Panteones y Nichos — En migración a Supabase (Etapa 4.2)</h3>
-                        <p class="text-muted mt-3">Deshabilitado en Etapa 4.1. Se habilitará con consultas paginadas desde <code>unidades_funerarias</code> y <code>titulares</code> en PostgreSQL.</p>
+                    <div class="pane-header">
+                        <div class="pane-title">
+                            <h2><i class="fa-solid fa-monument" style="color:#0284c7;"></i> Padrón de Panteones, Nichos y Titulares</h2>
+                            <p>Consultas paginadas y buscador unificado en PostgreSQL (unidades, titulares y fallecidos) con control de permisos por RLS.</p>
+                        </div>
+                        <div class="pane-controls" style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                            <button type="button" class="btn btn-outline btn-sm" onclick="padronManager.clearFilters()">
+                                <i class="fa-solid fa-filter-circle-xmark"></i> Limpiar Filtros
+                            </button>
+                            <button type="button" class="btn btn-primary btn-sm padron-write-only" id="btn-nueva-unidad" onclick="padronManager.openCreateUnitModal()">
+                                <i class="fa-solid fa-plus"></i> Nueva Unidad
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Barra de Buscador Unificado + Filtros en PostgreSQL -->
+                    <div class="card" style="margin-bottom: 1rem;">
+                        <div class="padron-search-bar">
+                            <div class="padron-search-input-wrap">
+                                <i class="fa-solid fa-magnifying-glass"></i>
+                                <input type="text" id="padron-search-input" class="form-control" placeholder="Buscar por N° de unidad (ej. 12 BIS), apellido del titular, teléfono, DNI o fallecido..." autocomplete="off">
+                            </div>
+                            <select id="padron-search-scope" class="form-control padron-scope-select" title="Alcance del buscador">
+                                <option value="todo">Buscar en: Todo (Unificado)</option>
+                                <option value="unidad">Solo N° / Unidad</option>
+                                <option value="titular">Solo Titulares</option>
+                                <option value="fallecido">Solo Fallecidos</option>
+                            </select>
+                            <button type="button" class="btn btn-primary btn-sm" onclick="padronManager.refreshView()">
+                                <i class="fa-solid fa-search"></i> Buscar
+                            </button>
+                        </div>
+
+                        <div class="padron-filters-grid">
+                            <select id="padron-filter-categoria" class="form-control">
+                                <option value="">Todas las categorías</option>
+                                <option value="panteon">Panteón</option>
+                                <option value="nicho">Nicho</option>
+                                <option value="nichera">Nichera</option>
+                                <option value="tumulo">Túmulo</option>
+                                <option value="parcela">Parcela</option>
+                                <option value="otra">Otra</option>
+                                <option value="sin_especificar">Sin especificar</option>
+                            </select>
+                            <select id="padron-filter-sector" class="form-control">
+                                <option value="">Todos los sectores</option>
+                            </select>
+                            <select id="padron-filter-grupo" class="form-control">
+                                <option value="">Todos los grupos (G-01..G-30)</option>
+                            </select>
+                            <select id="padron-filter-estado" class="form-control">
+                                <option value="">Todos los vencimientos</option>
+                                <option value="perpetuo">Perpetuo</option>
+                                <option value="vigente">Vigente</option>
+                                <option value="proximo_vencer">Próximo a vencer</option>
+                                <option value="vencido">Vencido</option>
+                                <option value="sin_fecha_definida">Sin fecha definida</option>
+                                <option value="dato_invalido">Dato inválido (revisar)</option>
+                            </select>
+                            <select id="padron-sort-select" class="form-control">
+                                <option value="numero_original:asc">Orden: N° Original (A–Z)</option>
+                                <option value="numero_original:desc">Orden: N° Original (Z–A)</option>
+                                <option value="codigo_interno:asc">Orden: Código Interno</option>
+                                <option value="fecha_vencimiento:asc">Orden: Vencimiento (próximos)</option>
+                                <option value="fallecidos_activos:desc">Orden: Más fallecidos</option>
+                            </select>
+                            <label class="padron-check-label">
+                                <input type="checkbox" id="padron-filter-revision">
+                                <span>Solo requiere revisión</span>
+                            </label>
+                        </div>
+
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-top:0.75rem; padding-top:0.65rem; border-top:1px solid var(--border-color);">
+                            <small id="padron-query-status" class="text-muted">Listo para consultar PostgreSQL.</small>
+                            <div style="display:flex; align-items:center; gap:0.5rem;">
+                                <small class="text-muted">Por página:</small>
+                                <select id="padron-pagesize-select" class="form-control" style="width:auto; padding:4px 8px; font-size:0.82rem;">
+                                    <option value="25" selected>25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Resultados agrupados del Buscador Unificado -->
+                    <div id="padron-unified-results" class="hidden"></div>
+
+                    <!-- Tabla paginada del Padrón -->
+                    <div class="card" id="padron-table-card">
+                        <div class="padron-table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>N° Original / Código</th>
+                                        <th>Categoría</th>
+                                        <th>Ubicación</th>
+                                        <th>Titular Vigente</th>
+                                        <th>Ocupación</th>
+                                        <th>Concesión / Vencimiento</th>
+                                        <th>Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="padron-table-body">
+                                    <tr>
+                                        <td colspan="7" class="text-center text-muted" style="padding:2rem;">
+                                            Cargando padrón desde PostgreSQL...
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="padron-pagination">
+                            <small id="padron-pagination-info" class="text-muted">—</small>
+                            <div style="display:flex; align-items:center; gap:0.5rem;">
+                                <button type="button" class="btn btn-outline btn-sm" id="padron-btn-prev" onclick="padronManager.goToPage(-1)" disabled>
+                                    <i class="fa-solid fa-chevron-left"></i> Anterior
+                                </button>
+                                <span id="padron-page-indicator" class="text-sm" style="min-width:60px; text-align:center; font-weight:600;">1 / 1</span>
+                                <button type="button" class="btn btn-outline btn-sm" id="padron-btn-next" onclick="padronManager.goToPage(1)" disabled>
+                                    Siguiente <i class="fa-solid fa-chevron-right"></i>
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </section>
 
+                <!-- MÓDULOS EN TRANSICIÓN (ETAPAS 4.3 Y 4.4) -->
                 <section id="tab-cuerpos" class="tab-content" style="display:none;">
                     <div class="card text-center" style="padding:3rem;">
                         <i class="fa-solid fa-box-archive" style="font-size:2.5rem; color:#f59e0b; margin-bottom:1rem;"></i>
-                        <h3>Gestión de Restos y Movimientos — En migración a Supabase (Etapa 4.2)</h3>
-                        <p class="text-muted mt-3">Deshabilitado en Etapa 4.1. Operará con la función transaccional ACID <code>registrar_movimiento_fallecido</code> en PostgreSQL.</p>
+                        <h3>Gestión de Restos y Movimientos — Próxima Etapa 4.3</h3>
+                        <p class="text-muted mt-3">Operará con la función transaccional ACID <code>registrar_movimiento_fallecido</code> (ingresos, traslados internos/externos y exhumaciones con historial). Actualmente podés buscar fallecidos y consultar su ubicación desde el Buscador Unificado de Panteones y Nichos.</p>
                     </div>
                 </section>
 
                 <section id="tab-alquileres" class="tab-content" style="display:none;">
                     <div class="card text-center" style="padding:3rem;">
                         <i class="fa-solid fa-clock" style="font-size:2.5rem; color:#f97316; margin-bottom:1rem;"></i>
-                        <h3>Alquileres y Vencimientos — En migración a Supabase (Etapa 4.2)</h3>
-                        <p class="text-muted mt-3">Deshabilitado en Etapa 4.1. Utilizará <code>v_unidades_resumen_ocupacion</code> y <code>concesiones_renovaciones</code> con teléfonos recuperados.</p>
+                        <h3>Alquileres, Vencimientos y Renovaciones — Próxima Etapa 4.3</h3>
+                        <p class="text-muted mt-3">Incluirá panel de vencimientos, renovaciones en <code>concesiones_renovaciones</code> y contacto con teléfonos recuperados. Ya podés filtrar vencimientos desde el Padrón de Panteones y Nichos.</p>
                     </div>
                 </section>
 
                 <section id="tab-historico" class="tab-content" style="display:none;">
                     <div class="card text-center" style="padding:3rem;">
                         <i class="fa-solid fa-landmark-dome" style="font-size:2.5rem; color:#8b5cf6; margin-bottom:1rem;"></i>
-                        <h3>Relevamiento Histórico C1, C2, C3 — En migración a Supabase (Etapa 4.2)</h3>
-                        <p class="text-muted mt-3">Deshabilitado en Etapa 4.1. Mostrará las 368 fichas y 325 miniaturas WebP mediante URLs firmadas desde Storage privado.</p>
+                        <h3>Relevamiento Histórico C1, C2, C3 — Próxima Etapa 4.4</h3>
+                        <p class="text-muted mt-3">Mostrará las 368 fichas históricas y sus 325 fotografías en Storage privado (miniaturas WebP firmadas + original bajo demanda) con vinculación opcional controlada.</p>
+                    </div>
+                </section>
+
+                <section id="tab-plano" class="tab-content" style="display:none;">
+                    <div class="card text-center" style="padding:3rem;">
+                        <i class="fa-solid fa-map-location-dot" style="font-size:2.5rem; color:#38bdf8; margin-bottom:1rem;"></i>
+                        <h3>Plano Interactivo — Próxima Etapa 4.4</h3>
+                        <p class="text-muted mt-3">Se conectará a PostgreSQL con los 30 grupos reales (<code>G-01</code> a <code>G-30</code>) y apertura directa a las fichas del Padrón.</p>
                     </div>
                 </section>
 
                 <section id="tab-inconsistencias" class="tab-content" style="display:none;">
                     <div class="card text-center" style="padding:3rem;">
                         <i class="fa-solid fa-list-check" style="font-size:2.5rem; color:#f59e0b; margin-bottom:1rem;"></i>
-                        <h3>Revisión de Inconsistencias ETL — En migración (Etapa 4.2)</h3>
+                        <h3>Revisión de Inconsistencias ETL — Próxima Etapa 4.4</h3>
                         <p class="text-muted mt-3">Acceso habilitado solo para Operador y Administrador (protegido por RLS en <code>importaciones_inconsistencias</code>).</p>
                     </div>
                 </section>
@@ -314,11 +442,268 @@
                 <section id="tab-auditoria" class="tab-content" style="display:none;">
                     <div class="card text-center" style="padding:3rem;">
                         <i class="fa-solid fa-file-shield" style="font-size:2.5rem; color:#10b981; margin-bottom:1rem;"></i>
-                        <h3>Auditoría Inmutable y Administración de Usuarios — Solo Administrador</h3>
+                        <h3>Auditoría Inmutable y Administración de Usuarios — Próxima Etapa 4.4</h3>
                         <p class="text-muted mt-3">Acceso restringido exclusivamente al rol <code>administrador</code> mediante políticas RLS sobre <code>auditoria_operaciones</code> y <code>usuarios_perfiles</code>.</p>
                     </div>
                 </section>
             </main>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.2: FICHA INTEGRAL DE UNIDAD FUNERARIA -->
+    <div id="modal-unidad-detalle" class="modal-backdrop hidden">
+        <div class="modal-content modal-lg" style="max-width: 860px; max-height: 90vh; display:flex; flex-direction:column;">
+            <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem;">
+                <h3 id="unidad-detalle-title" style="margin:0;"><i class="fa-solid fa-monument"></i> Ficha de Unidad</h3>
+                <div style="display:flex; align-items:center; gap:0.6rem;">
+                    <div id="unidad-detalle-header-actions"></div>
+                    <button class="btn-close" onclick="ui.closeModals()">&times;</button>
+                </div>
+            </div>
+            <div id="unidad-detalle-body" class="modal-body" style="overflow-y:auto;"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="ui.closeModals()">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.2: ALTA / EDICIÓN DE UNIDAD FUNERARIA (OPERADOR / ADMIN) -->
+    <div id="modal-unidad-form" class="modal-backdrop hidden" style="z-index: 1020;">
+        <div class="modal-content" style="max-width: 680px; max-height: 90vh; display:flex; flex-direction:column;">
+            <div class="modal-header">
+                <h3 id="unidad-form-title"><i class="fa-solid fa-monument"></i> Unidad Funeraria</h3>
+                <button class="btn-close" onclick="ui.closeModal('modal-unidad-form')">&times;</button>
+            </div>
+            <form id="form-unidad-padron" onsubmit="padronManager.onUnitFormSubmit(event)" style="display:flex; flex-direction:column; overflow:hidden;">
+                <div class="modal-body" style="overflow-y:auto;">
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label for="uform-numero-original">Número original (admite alfanumérico) *:</label>
+                            <input type="text" id="uform-numero-original" class="form-control" required placeholder="Ej. 142, 12 BIS, A-05">
+                        </div>
+                        <div class="form-group">
+                            <label for="uform-categoria">Categoría normalizada *:</label>
+                            <select id="uform-categoria" class="form-control" required>
+                                <option value="panteon">Panteón</option>
+                                <option value="nicho">Nicho</option>
+                                <option value="nichera">Nichera</option>
+                                <option value="tumulo">Túmulo</option>
+                                <option value="parcela">Parcela</option>
+                                <option value="otra">Otra</option>
+                                <option value="sin_especificar">Sin especificar</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="uform-categoria-original">Categoría original (texto libre):</label>
+                            <input type="text" id="uform-categoria-original" class="form-control" placeholder="Opcional">
+                        </div>
+                        <div class="form-group">
+                            <label for="uform-disponibilidad">Estado administrativo de disponibilidad:</label>
+                            <select id="uform-disponibilidad" class="form-control">
+                                <option value="pendiente_relevamiento">Pendiente relevamiento</option>
+                                <option value="disponible">Disponible</option>
+                                <option value="ocupada_parcial">Ocupada parcial</option>
+                                <option value="ocupada_completa">Ocupada completa</option>
+                                <option value="reservada">Reservada</option>
+                                <option value="en_mantenimiento">En mantenimiento</option>
+                                <option value="clausurada">Clausurada</option>
+                                <option value="desconocido">Desconocido</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="uform-sector-id">Sector:</label>
+                            <select id="uform-sector-id" class="form-control"></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="uform-grupo-id">Grupo / Galería:</label>
+                            <select id="uform-grupo-id" class="form-control"></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="uform-zona-original">Zona original:</label>
+                            <input type="text" id="uform-zona-original" class="form-control" placeholder="Ej. Norte, Sur">
+                        </div>
+                        <div class="form-group">
+                            <label for="uform-calle-original">Calle:</label>
+                            <input type="text" id="uform-calle-original" class="form-control" placeholder="Ej. 3">
+                        </div>
+                        <div class="form-group">
+                            <label for="uform-fila-original">Fila:</label>
+                            <input type="text" id="uform-fila-original" class="form-control" placeholder="Ej. 2">
+                        </div>
+                        <div class="form-group">
+                            <label for="uform-nivel-planta">Nivel / Planta:</label>
+                            <input type="text" id="uform-nivel-planta" class="form-control" placeholder="Ej. Planta Baja, Planta Alta">
+                        </div>
+                        <div class="form-group">
+                            <label for="uform-capacidad">Capacidad física (opcional, dejar vacío si se desconoce):</label>
+                            <input type="number" id="uform-capacidad" class="form-control" min="0" max="100" placeholder="Sin definir">
+                        </div>
+                        <div class="form-group" style="display:flex; flex-direction:column; justify-content:center; gap:0.5rem;">
+                            <label class="padron-check-label">
+                                <input type="checkbox" id="uform-capacidad-verificada">
+                                <span>Capacidad física verificada en campo</span>
+                            </label>
+                            <label class="padron-check-label">
+                                <input type="checkbox" id="uform-requiere-revision">
+                                <span>Marcar para revisión administrativa</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="uform-observaciones">Observaciones:</label>
+                        <textarea id="uform-observaciones" class="form-control" rows="3" placeholder="Anotaciones administrativas o de relevamiento..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-unidad-form')">Cancelar</button>
+                    <button type="submit" id="uform-submit-btn" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Guardar Unidad</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.2: EDITAR TITULAR EXISTENTE -->
+    <div id="modal-titular-form" class="modal-backdrop hidden" style="z-index: 1030;">
+        <div class="modal-content" style="max-width: 560px; max-height: 90vh; display:flex; flex-direction:column;">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-user-pen"></i> Editar Datos del Titular</h3>
+                <button class="btn-close" onclick="ui.closeModal('modal-titular-form')">&times;</button>
+            </div>
+            <form onsubmit="padronManager.onTitularFormSubmit(event)" style="display:flex; flex-direction:column; overflow:hidden;">
+                <div class="modal-body" style="overflow-y:auto;">
+                    <div class="form-grid-2">
+                        <div class="form-group" style="grid-column: 1 / -1;">
+                            <label for="tform-nombre">Nombre completo / Familia *:</label>
+                            <input type="text" id="tform-nombre" class="form-control" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="tform-tipo">Tipo de persona:</label>
+                            <select id="tform-tipo" class="form-control">
+                                <option value="fisica">Persona física</option>
+                                <option value="familia">Familia / Sucesión</option>
+                                <option value="juridica">Persona jurídica</option>
+                                <option value="desconocido">Desconocido</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="tform-dni">DNI / CUIT:</label>
+                            <input type="text" id="tform-dni" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label for="tform-tel-principal">Teléfono principal:</label>
+                            <input type="text" id="tform-tel-principal" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label for="tform-tel-secundario">Teléfono secundario:</label>
+                            <input type="text" id="tform-tel-secundario" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label for="tform-direccion">Dirección:</label>
+                            <input type="text" id="tform-direccion" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label for="tform-cpostal">Código Postal:</label>
+                            <input type="text" id="tform-cpostal" class="form-control">
+                        </div>
+                        <div class="form-group" style="grid-column: 1 / -1;">
+                            <label for="tform-email">Correo electrónico:</label>
+                            <input type="email" id="tform-email" class="form-control">
+                        </div>
+                        <div class="form-group" style="grid-column: 1 / -1;">
+                            <label for="tform-observaciones">Observaciones:</label>
+                            <textarea id="tform-observaciones" class="form-control" rows="2"></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-titular-form')">Cancelar</button>
+                    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Guardar Cambios</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.2: VINCULAR TITULAR EXISTENTE O CREAR NUEVO -->
+    <div id="modal-vincular-titular" class="modal-backdrop hidden" style="z-index: 1030;">
+        <div class="modal-content" style="max-width: 560px; max-height: 90vh; display:flex; flex-direction:column;">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-user-plus"></i> Vincular o Registrar Titular</h3>
+                <button class="btn-close" onclick="ui.closeModal('modal-vincular-titular')">&times;</button>
+            </div>
+            <form id="form-vincular-titular" onsubmit="padronManager.onLinkTitularSubmit(event)" style="display:flex; flex-direction:column; overflow:hidden;">
+                <input type="hidden" id="vincular-unidad-id">
+                <div class="modal-body" style="overflow-y:auto;">
+                    <div class="form-group">
+                        <label for="vincular-titular-search">1. Buscar titular existente (opcional, evita duplicados):</label>
+                        <input type="text" id="vincular-titular-search" class="form-control" placeholder="Escribí apellido, DNI o teléfono..." autocomplete="off">
+                        <div id="vincular-search-results" class="titular-pick-list"></div>
+                    </div>
+                    <div id="vincular-selected-box"></div>
+
+                    <hr class="divider">
+                    <p class="text-sm text-muted" style="margin-bottom:0.75rem;">O bien ingresá los datos de un titular nuevo (no fusiona personas automáticamente):</p>
+                    <div class="form-grid-2">
+                        <div class="form-group" style="grid-column:1/-1;">
+                            <label for="vincular-nuevo-nombre">Nombre completo del nuevo titular:</label>
+                            <input type="text" id="vincular-nuevo-nombre" class="form-control" placeholder="Apellido y Nombre">
+                        </div>
+                        <div class="form-group">
+                            <label for="vincular-nuevo-tel">Teléfono:</label>
+                            <input type="text" id="vincular-nuevo-tel" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label for="vincular-nuevo-dni">DNI / CUIT:</label>
+                            <input type="text" id="vincular-nuevo-dni" class="form-control">
+                        </div>
+                        <div class="form-group" style="grid-column:1/-1;">
+                            <label for="vincular-nuevo-dir">Dirección:</label>
+                            <input type="text" id="vincular-nuevo-dir" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label for="vincular-rol">Rol en esta unidad:</label>
+                            <select id="vincular-rol" class="form-control">
+                                <option value="titular_principal">Titular Principal</option>
+                                <option value="cotitular">Cotitular</option>
+                                <option value="responsable_contacto">Responsable de Contacto</option>
+                                <option value="heredero">Heredero / Sucesión</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="vincular-motivo">Motivo / Referencia:</label>
+                            <input type="text" id="vincular-motivo" class="form-control" placeholder="Ej. Alta administrativa, cesión">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-vincular-titular')">Cancelar</button>
+                    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-link"></i> Vincular Titular</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.2: CERRAR VIGENCIA DE TITULARIDAD (CONSERVA HISTORIAL) -->
+    <div id="modal-cerrar-titularidad" class="modal-backdrop hidden" style="z-index: 1030;">
+        <div class="modal-content modal-sm" style="max-width: 440px;">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-clock-rotate-left"></i> Cerrar Vigencia de Titularidad</h3>
+                <button class="btn-close" onclick="ui.closeModal('modal-cerrar-titularidad')">&times;</button>
+            </div>
+            <form onsubmit="padronManager.onCloseTitularidadSubmit(event)">
+                <div class="modal-body">
+                    <p class="text-sm text-muted" style="margin-bottom:0.85rem;">
+                        El vínculo de <strong id="cerrar-titularidad-nombre">Titular</strong> pasará al <strong>historial de titularidad</strong> sin eliminar ningún registro previo.
+                    </p>
+                    <div class="form-group">
+                        <label for="cerrar-titularidad-motivo">Motivo del cambio / baja de vigencia *:</label>
+                        <input type="text" id="cerrar-titularidad-motivo" class="form-control" required placeholder="Ej. Transferencia a heredero, cambio de responsable">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-cerrar-titularidad')">Cancelar</button>
+                    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Confirmar</button>
+                </div>
+            </form>
         </div>
     </div>
 
@@ -398,10 +783,11 @@
 
     <!-- SDK Oficial de Supabase v2 (sin claves privilegiadas, sin Google Sheets ni GViz) -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-    <script src="js/supabaseConfig.js?v=4.1"></script>
-    <script src="js/supabaseClient.js?v=4.1"></script>
-    <script src="js/storageService.js?v=4.1"></script>
-    <script src="js/auth.js?v=4.1"></script>
-    <script src="js/app.js?v=4.1"></script>
+    <script src="js/supabaseConfig.js?v=4.2"></script>
+    <script src="js/supabaseClient.js?v=4.2"></script>
+    <script src="js/storageService.js?v=4.2"></script>
+    <script src="js/auth.js?v=4.2"></script>
+    <script src="js/padronManager.js?v=4.2"></script>
+    <script src="js/app.js?v=4.2"></script>
 </body>
 </html>

@@ -107,9 +107,14 @@ class AppUI {
             const el = document.getElementById(id);
             if (el) el.textContent = '—';
         });
+        const padronBadge = document.getElementById('badge-padron-count');
+        if (padronBadge) padronBadge.textContent = '—';
         const previewBox = document.getElementById('storage-test-preview');
         if (previewBox) {
             previewBox.innerHTML = '<p class="text-muted text-sm">Presioná el botón para solicitar una URL firmada temporal (miniatura WebP) desde Supabase Storage privado.</p>';
+        }
+        if (window.padronManager && typeof window.padronManager.resetOnLogout === 'function') {
+            window.padronManager.resetOnLogout();
         }
     }
 
@@ -147,6 +152,7 @@ class AppUI {
             this._setText('kpi-fotos', cFotos.toLocaleString('es-AR'));
             this._setText('stat-unidades', cUnidades.toLocaleString('es-AR'));
             this._setText('stat-fotos', cFotos.toLocaleString('es-AR'));
+            this._setText('badge-padron-count', cUnidades.toLocaleString('es-AR'));
             this._setText('kpi-inconsistencias', canInc && cInc !== null ? cInc.toLocaleString('es-AR') : 'Restringido');
             this._setText('kpi-auditoria', canAud && cAud !== null ? cAud.toLocaleString('es-AR') : 'Solo Admin');
 
@@ -277,6 +283,18 @@ class AppUI {
         if (targetSection) {
             targetSection.classList.add('active');
             targetSection.style.setProperty('display', 'block', 'important');
+        }
+
+        if (tabId === 'panteones' && window.padronManager && typeof window.padronManager.onTabActivated === 'function') {
+            window.padronManager.onTabActivated();
+        }
+    }
+
+    closeModal(modalId) {
+        const modal = document.getElementById(modalId);
+        if (modal) {
+            modal.classList.add('hidden');
+            modal.style.setProperty('display', 'none', 'important');
         }
     }
 
