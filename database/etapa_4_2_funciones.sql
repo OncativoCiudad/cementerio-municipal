@@ -424,3 +424,263 @@ GRANT EXECUTE ON FUNCTION public.buscar_titulares_unaccent(TEXT, INTEGER, INTEGE
 
 REVOKE ALL ON FUNCTION public.buscar_fallecidos_unaccent(TEXT, INTEGER, INTEGER) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.buscar_fallecidos_unaccent(TEXT, INTEGER, INTEGER) TO authenticated;
+
+-- ============================================================================
+-- ETAPA 4.2.1 — BÚSQUEDA DE TITULARES Y FALLECIDOS COMPATIBLE CON FILTROS AND
+-- ============================================================================
+-- Mantiene intactas las 4 funciones previas y agrega 2 RPCs de solo lectura
+-- (SECURITY INVOKER) que combinan búsqueda sin acentos con TODOS los filtros
+-- activos de unidad (categoría, sector, grupo, estado de vencimiento, revisión)
+-- mediante condiciones AND en PostgreSQL y conteo exacto total_count.
+
+-- 5. Búsqueda paginada de titulares compatible con filtros combinados de unidad
+CREATE OR REPLACE FUNCTION public.buscar_titulares_filtrados_unaccent(
+    p_termino TEXT,
+    p_categoria TEXT DEFAULT NULL,
+    p_sector_codigo TEXT DEFAULT NULL,
+    p_grupo_codigo TEXT DEFAULT NULL,
+    p_estado_vencimiento TEXT DEFAULT NULL,
+    p_solo_revision BOOLEAN DEFAULT FALSE,
+    p_limit INTEGER DEFAULT 15,
+    p_offset INTEGER DEFAULT 0
+)
+RETURNS TABLE (
+    id UUID,
+    nombre_completo TEXT,
+    telefono_principal TEXT,
+    telefono_original TEXT,
+    direccion TEXT,
+    dni_cuit TEXT,
+    unidades_json JSONB,
+    total_count BIGINT
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+AS $$
+DECLARE
+    v_term TEXT := NULLIF(public.unaccent(lower(btrim(COALESCE(p_termino, '')))), '');
+    v_lim INTEGER := LEAST(GREATEST(COALESCE(p_limit, 15), 1), 100);
+    v_off INTEGER := GREATEST(COALESCE(p_offset, 0), 0);
+    v_has_unit_filters BOOLEAN := (
+        NULLIF(p_categoria, '') IS NOT NULL
+        OR NULLIF(p_sector_codigo, '') IS NOT NULL
+        OR NULLIF(p_grupo_codigo, '') IS NOT NULL
+        OR NULLIF(p_estado_vencimiento, '') IS NOT NULL
+        OR COALESCE(p_solo_revision, FALSE) = TRUE
+    );
+BEGIN
+    IF v_term IS NULL THEN
+        RETURN;
+    END IF;
+
+    RETURN QUERY
+    WITH unidades_filtradas AS (
+        SELECT
+            v.unidad_id,
+            v.numero_original,
+            v.codigo_interno,
+            v.categoria_normalizada,
+            v.sector_nombre,
+            v.grupo_codigo,
+            v.estado_vencimiento_calculado
+        FROM public.v_unidades_resumen_ocupacion v
+        WHERE (NULLIF(p_categoria, '') IS NULL OR v.categoria_normalizada::TEXT = p_categoria)
+          AND (NULLIF(p_sector_codigo, '') IS NULL OR v.sector_codigo = p_sector_codigo)
+          AND (NULLIF(p_grupo_codigo, '') IS NULL OR v.grupo_codigo = p_grupo_codigo)
+          AND (NULLIF(p_estado_vencimiento, '') IS NULL OR v.estado_vencimiento_calculado = p_estado_vencimiento)
+          AND (COALESCE(p_solo_revision, FALSE) = FALSE OR v.requiere_revision = TRUE)
+    ),
+    coincidencias AS (
+        SELECT
+            t.id,
+            t.nombre_completo,
+            t.telefono_principal,
+            t.telefono_original,
+            t.direccion,
+            t.dni_cuit
+        FROM public.titulares t
+        WHERE (
+            public.unaccent(lower(COALESCE(t.nombre_completo, ''))) LIKE '%' || v_term || '%'
+            OR public.unaccent(lower(COALESCE(t.telefono_principal, ''))) LIKE '%' || v_term || '%'
+            OR public.unaccent(lower(COALESCE(t.telefono_original, ''))) LIKE '%' || v_term || '%'
+            OR public.unaccent(lower(COALESCE(t.direccion, ''))) LIKE '%' || v_term || '%'
+            OR public.unaccent(lower(COALESCE(t.dni_cuit, ''))) LIKE '%' || v_term || '%'
+        )
+        AND (
+            NOT v_has_unit_filters
+            OR EXISTS (
+                SELECT 1
+                FROM public.unidad_titulares ut
+                JOIN unidades_filtradas uf ON uf.unidad_id = ut.unidad_id
+                WHERE ut.titular_id = t.id
+            )
+        )
+    ),
+    contadas AS (
+        SELECT
+            c.*,
+            COUNT(*) OVER() AS total_count
+        FROM coincidencias c
+        ORDER BY public.unaccent(lower(c.nombre_completo)) ASC, c.id ASC
+        LIMIT v_lim OFFSET v_off
+    )
+    SELECT
+        ct.id,
+        ct.nombre_completo,
+        ct.telefono_principal,
+        ct.telefono_original,
+        ct.direccion,
+        ct.dni_cuit,
+        COALESCE(
+            (
+                SELECT jsonb_agg(
+                    jsonb_build_object(
+                        'es_vigente', ut.es_vigente,
+                        'rol_titularidad', ut.rol_titularidad,
+                        'unidad_id', uf.unidad_id,
+                        'numero_original', uf.numero_original,
+                        'codigo_interno', uf.codigo_interno,
+                        'categoria_normalizada', uf.categoria_normalizada,
+                        'sector_nombre', uf.sector_nombre,
+                        'grupo_codigo', uf.grupo_codigo,
+                        'estado_vencimiento_calculado', uf.estado_vencimiento_calculado
+                    )
+                    ORDER BY ut.es_vigente DESC, uf.numero_original ASC
+                )
+                FROM public.unidad_titulares ut
+                JOIN unidades_filtradas uf ON uf.unidad_id = ut.unidad_id
+                WHERE ut.titular_id = ct.id
+            ),
+            '[]'::JSONB
+        ) AS unidades_json,
+        ct.total_count
+    FROM contadas ct
+    ORDER BY public.unaccent(lower(ct.nombre_completo)) ASC, ct.id ASC;
+END;
+$$;
+
+-- 6. Búsqueda paginada de fallecidos compatible con filtros combinados de unidad
+CREATE OR REPLACE FUNCTION public.buscar_fallecidos_filtrados_unaccent(
+    p_termino TEXT,
+    p_categoria TEXT DEFAULT NULL,
+    p_sector_codigo TEXT DEFAULT NULL,
+    p_grupo_codigo TEXT DEFAULT NULL,
+    p_estado_vencimiento TEXT DEFAULT NULL,
+    p_solo_revision BOOLEAN DEFAULT FALSE,
+    p_limit INTEGER DEFAULT 15,
+    p_offset INTEGER DEFAULT 0
+)
+RETURNS TABLE (
+    id UUID,
+    nombre_completo TEXT,
+    texto_original_celda TEXT,
+    dni TEXT,
+    ocupaciones_json JSONB,
+    total_count BIGINT
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+AS $$
+DECLARE
+    v_term TEXT := NULLIF(public.unaccent(lower(btrim(COALESCE(p_termino, '')))), '');
+    v_lim INTEGER := LEAST(GREATEST(COALESCE(p_limit, 15), 1), 100);
+    v_off INTEGER := GREATEST(COALESCE(p_offset, 0), 0);
+    v_has_unit_filters BOOLEAN := (
+        NULLIF(p_categoria, '') IS NOT NULL
+        OR NULLIF(p_sector_codigo, '') IS NOT NULL
+        OR NULLIF(p_grupo_codigo, '') IS NOT NULL
+        OR NULLIF(p_estado_vencimiento, '') IS NOT NULL
+        OR COALESCE(p_solo_revision, FALSE) = TRUE
+    );
+BEGIN
+    IF v_term IS NULL THEN
+        RETURN;
+    END IF;
+
+    RETURN QUERY
+    WITH unidades_filtradas AS (
+        SELECT
+            v.unidad_id,
+            v.numero_original,
+            v.codigo_interno,
+            v.categoria_normalizada,
+            v.sector_nombre,
+            v.grupo_codigo,
+            v.estado_vencimiento_calculado
+        FROM public.v_unidades_resumen_ocupacion v
+        WHERE (NULLIF(p_categoria, '') IS NULL OR v.categoria_normalizada::TEXT = p_categoria)
+          AND (NULLIF(p_sector_codigo, '') IS NULL OR v.sector_codigo = p_sector_codigo)
+          AND (NULLIF(p_grupo_codigo, '') IS NULL OR v.grupo_codigo = p_grupo_codigo)
+          AND (NULLIF(p_estado_vencimiento, '') IS NULL OR v.estado_vencimiento_calculado = p_estado_vencimiento)
+          AND (COALESCE(p_solo_revision, FALSE) = FALSE OR v.requiere_revision = TRUE)
+    ),
+    coincidencias AS (
+        SELECT
+            f.id,
+            f.nombre_completo,
+            f.texto_original_celda,
+            f.dni
+        FROM public.fallecidos f
+        WHERE (
+            public.unaccent(lower(COALESCE(f.nombre_completo, ''))) LIKE '%' || v_term || '%'
+            OR public.unaccent(lower(COALESCE(f.texto_original_celda, ''))) LIKE '%' || v_term || '%'
+            OR public.unaccent(lower(COALESCE(f.dni, ''))) LIKE '%' || v_term || '%'
+        )
+        AND (
+            NOT v_has_unit_filters
+            OR EXISTS (
+                SELECT 1
+                FROM public.ocupaciones_fallecidos o
+                JOIN unidades_filtradas uf ON uf.unidad_id = o.unidad_id
+                WHERE o.fallecido_id = f.id
+            )
+        )
+    ),
+    contadas AS (
+        SELECT
+            c.*,
+            COUNT(*) OVER() AS total_count
+        FROM coincidencias c
+        ORDER BY public.unaccent(lower(c.nombre_completo)) ASC, c.id ASC
+        LIMIT v_lim OFFSET v_off
+    )
+    SELECT
+        cf.id,
+        cf.nombre_completo,
+        cf.texto_original_celda,
+        cf.dni,
+        COALESCE(
+            (
+                SELECT jsonb_agg(
+                    jsonb_build_object(
+                        'activa', o.activa,
+                        'posicion_orden', o.posicion_orden,
+                        'unidad_id', uf.unidad_id,
+                        'numero_original', uf.numero_original,
+                        'codigo_interno', uf.codigo_interno,
+                        'categoria_normalizada', uf.categoria_normalizada,
+                        'sector_nombre', uf.sector_nombre,
+                        'grupo_codigo', uf.grupo_codigo,
+                        'estado_vencimiento_calculado', uf.estado_vencimiento_calculado
+                    )
+                    ORDER BY o.activa DESC, o.posicion_orden ASC
+                )
+                FROM public.ocupaciones_fallecidos o
+                JOIN unidades_filtradas uf ON uf.unidad_id = o.unidad_id
+                WHERE o.fallecido_id = cf.id
+            ),
+            '[]'::JSONB
+        ) AS ocupaciones_json,
+        cf.total_count
+    FROM contadas cf
+    ORDER BY public.unaccent(lower(cf.nombre_completo)) ASC, cf.id ASC;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.buscar_titulares_filtrados_unaccent(TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN, INTEGER, INTEGER) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.buscar_titulares_filtrados_unaccent(TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN, INTEGER, INTEGER) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.buscar_fallecidos_filtrados_unaccent(TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN, INTEGER, INTEGER) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.buscar_fallecidos_filtrados_unaccent(TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN, INTEGER, INTEGER) TO authenticated;

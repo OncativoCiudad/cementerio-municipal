@@ -99,20 +99,20 @@ DROP POLICY IF EXISTS pol_usuarios_select_propio_o_admin ON public.usuarios_perf
 CREATE POLICY pol_usuarios_select_propio_o_admin
     ON public.usuarios_perfiles FOR SELECT TO authenticated
     USING (
-        id = auth.uid()
-        OR public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[])
+        id = (SELECT auth.uid())
+        OR (SELECT public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[]))
     );
 
 DROP POLICY IF EXISTS pol_usuarios_insert_admin ON public.usuarios_perfiles;
 CREATE POLICY pol_usuarios_insert_admin
     ON public.usuarios_perfiles FOR INSERT TO authenticated
-    WITH CHECK (public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[]));
+    WITH CHECK ((SELECT public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[])));
 
 DROP POLICY IF EXISTS pol_usuarios_update_admin ON public.usuarios_perfiles;
 CREATE POLICY pol_usuarios_update_admin
     ON public.usuarios_perfiles FOR UPDATE TO authenticated
-    USING (public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[]))
-    WITH CHECK (public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[]));
+    USING ((SELECT public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[])))
+    WITH CHECK ((SELECT public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[])));
 
 -- Sin DELETE físico de perfiles (se desactivan vía activo = false)
 
@@ -120,24 +120,24 @@ CREATE POLICY pol_usuarios_update_admin
 DROP POLICY IF EXISTS pol_sectores_select ON public.sectores;
 CREATE POLICY pol_sectores_select
     ON public.sectores FOR SELECT TO authenticated
-    USING (public.is_active_user());
+    USING ((SELECT public.is_active_user()));
 
 DROP POLICY IF EXISTS pol_sectores_write_admin ON public.sectores;
 CREATE POLICY pol_sectores_write_admin
     ON public.sectores FOR ALL TO authenticated
-    USING (public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[]))
-    WITH CHECK (public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[]));
+    USING ((SELECT public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[])))
+    WITH CHECK ((SELECT public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[])));
 
 DROP POLICY IF EXISTS pol_grupos_select ON public.grupos_galerias;
 CREATE POLICY pol_grupos_select
     ON public.grupos_galerias FOR SELECT TO authenticated
-    USING (public.is_active_user());
+    USING ((SELECT public.is_active_user()));
 
 DROP POLICY IF EXISTS pol_grupos_write_admin ON public.grupos_galerias;
 CREATE POLICY pol_grupos_write_admin
     ON public.grupos_galerias FOR ALL TO authenticated
-    USING (public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[]))
-    WITH CHECK (public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[]));
+    USING ((SELECT public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[])))
+    WITH CHECK ((SELECT public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[])));
 
 -- 4.3 Tablas operativas estándar:
 --     SELECT: administrador, operador, consulta (activos)
@@ -160,25 +160,25 @@ BEGIN
     FOREACH tbl IN ARRAY operational_tables LOOP
         EXECUTE format('DROP POLICY IF EXISTS pol_%I_select ON public.%I', tbl, tbl);
         EXECUTE format(
-            'CREATE POLICY pol_%I_select ON public.%I FOR SELECT TO authenticated USING (public.is_active_user())',
+            'CREATE POLICY pol_%I_select ON public.%I FOR SELECT TO authenticated USING ((SELECT public.is_active_user()))',
             tbl, tbl
         );
 
         EXECUTE format('DROP POLICY IF EXISTS pol_%I_insert ON public.%I', tbl, tbl);
         EXECUTE format(
-            'CREATE POLICY pol_%I_insert ON public.%I FOR INSERT TO authenticated WITH CHECK (public.has_any_role(ARRAY[''administrador'',''operador'']::public.enum_rol_usuario[]))',
+            'CREATE POLICY pol_%I_insert ON public.%I FOR INSERT TO authenticated WITH CHECK ((SELECT public.has_any_role(ARRAY[''administrador'',''operador'']::public.enum_rol_usuario[])))',
             tbl, tbl
         );
 
         EXECUTE format('DROP POLICY IF EXISTS pol_%I_update ON public.%I', tbl, tbl);
         EXECUTE format(
-            'CREATE POLICY pol_%I_update ON public.%I FOR UPDATE TO authenticated USING (public.has_any_role(ARRAY[''administrador'',''operador'']::public.enum_rol_usuario[])) WITH CHECK (public.has_any_role(ARRAY[''administrador'',''operador'']::public.enum_rol_usuario[]))',
+            'CREATE POLICY pol_%I_update ON public.%I FOR UPDATE TO authenticated USING ((SELECT public.has_any_role(ARRAY[''administrador'',''operador'']::public.enum_rol_usuario[]))) WITH CHECK ((SELECT public.has_any_role(ARRAY[''administrador'',''operador'']::public.enum_rol_usuario[])))',
             tbl, tbl
         );
 
         EXECUTE format('DROP POLICY IF EXISTS pol_%I_delete ON public.%I', tbl, tbl);
         EXECUTE format(
-            'CREATE POLICY pol_%I_delete ON public.%I FOR DELETE TO authenticated USING (public.has_any_role(ARRAY[''administrador'']::public.enum_rol_usuario[]))',
+            'CREATE POLICY pol_%I_delete ON public.%I FOR DELETE TO authenticated USING ((SELECT public.has_any_role(ARRAY[''administrador'']::public.enum_rol_usuario[])))',
             tbl, tbl
         );
     END LOOP;
@@ -188,57 +188,57 @@ END $$;
 DROP POLICY IF EXISTS pol_movimientos_select ON public.movimientos_fallecidos;
 CREATE POLICY pol_movimientos_select
     ON public.movimientos_fallecidos FOR SELECT TO authenticated
-    USING (public.is_active_user());
+    USING ((SELECT public.is_active_user()));
 
 DROP POLICY IF EXISTS pol_movimientos_insert ON public.movimientos_fallecidos;
 CREATE POLICY pol_movimientos_insert
     ON public.movimientos_fallecidos FOR INSERT TO authenticated
-    WITH CHECK (public.has_any_role(ARRAY['administrador', 'operador']::public.enum_rol_usuario[]));
+    WITH CHECK ((SELECT public.has_any_role(ARRAY['administrador', 'operador']::public.enum_rol_usuario[])));
 
 -- 4.5 concesiones_renovaciones (historial append-only: lectura activos, alta admin/operador, sin DELETE)
 DROP POLICY IF EXISTS pol_renovaciones_select ON public.concesiones_renovaciones;
 CREATE POLICY pol_renovaciones_select
     ON public.concesiones_renovaciones FOR SELECT TO authenticated
-    USING (public.is_active_user());
+    USING ((SELECT public.is_active_user()));
 
 DROP POLICY IF EXISTS pol_renovaciones_insert ON public.concesiones_renovaciones;
 CREATE POLICY pol_renovaciones_insert
     ON public.concesiones_renovaciones FOR INSERT TO authenticated
-    WITH CHECK (public.has_any_role(ARRAY['administrador', 'operador']::public.enum_rol_usuario[]));
+    WITH CHECK ((SELECT public.has_any_role(ARRAY['administrador', 'operador']::public.enum_rol_usuario[])));
 
 -- 4.6 auditoria_operaciones (SOLO SELECT para administrador; escritura exclusiva por triggers SECURITY DEFINER)
 DROP POLICY IF EXISTS pol_auditoria_select_admin ON public.auditoria_operaciones;
 CREATE POLICY pol_auditoria_select_admin
     ON public.auditoria_operaciones FOR SELECT TO authenticated
-    USING (public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[]));
+    USING ((SELECT public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[])));
 
 -- 4.7 importaciones_lotes (solo administrador)
 DROP POLICY IF EXISTS pol_importaciones_lotes_admin ON public.importaciones_lotes;
 CREATE POLICY pol_importaciones_lotes_admin
     ON public.importaciones_lotes FOR ALL TO authenticated
-    USING (public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[]))
-    WITH CHECK (public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[]));
+    USING ((SELECT public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[])))
+    WITH CHECK ((SELECT public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[])));
 
 -- 4.8 importaciones_inconsistencias (lectura/resolución admin y operador; creación/borrado solo admin)
 DROP POLICY IF EXISTS pol_inconsistencias_select ON public.importaciones_inconsistencias;
 CREATE POLICY pol_inconsistencias_select
     ON public.importaciones_inconsistencias FOR SELECT TO authenticated
-    USING (public.has_any_role(ARRAY['administrador', 'operador']::public.enum_rol_usuario[]));
+    USING ((SELECT public.has_any_role(ARRAY['administrador', 'operador']::public.enum_rol_usuario[])));
 
 DROP POLICY IF EXISTS pol_inconsistencias_insert_admin ON public.importaciones_inconsistencias;
 CREATE POLICY pol_inconsistencias_insert_admin
     ON public.importaciones_inconsistencias FOR INSERT TO authenticated
-    WITH CHECK (public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[]));
+    WITH CHECK ((SELECT public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[])));
 
 DROP POLICY IF EXISTS pol_inconsistencias_update ON public.importaciones_inconsistencias;
 CREATE POLICY pol_inconsistencias_update
     ON public.importaciones_inconsistencias FOR UPDATE TO authenticated
-    USING (public.has_any_role(ARRAY['administrador', 'operador']::public.enum_rol_usuario[]))
-    WITH CHECK (public.has_any_role(ARRAY['administrador', 'operador']::public.enum_rol_usuario[]));
+    USING ((SELECT public.has_any_role(ARRAY['administrador', 'operador']::public.enum_rol_usuario[])))
+    WITH CHECK ((SELECT public.has_any_role(ARRAY['administrador', 'operador']::public.enum_rol_usuario[])));
 
 DROP POLICY IF EXISTS pol_inconsistencias_delete_admin ON public.importaciones_inconsistencias;
 CREATE POLICY pol_inconsistencias_delete_admin
     ON public.importaciones_inconsistencias FOR DELETE TO authenticated
-    USING (public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[]));
+    USING ((SELECT public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[])));
 
 COMMIT;

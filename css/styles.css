@@ -1445,3 +1445,139 @@ input:focus, select:focus, textarea:focus {
     }
 }
 
+/* ==========================================================================
+   ETAPA 4.2.1 — CHIPS DE FILTROS ACTIVOS, BARRA DE RESUMEN Y ESTADOS DE FICHA
+   ========================================================================== */
+.padron-active-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    margin-top: 0.7rem;
+    padding-top: 0.6rem;
+    border-top: 1px dashed var(--border-color);
+}
+
+.filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.25rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: var(--primary-light);
+    color: #38bdf8;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+body.light-theme .filter-chip {
+    color: #0369a1;
+    border-color: rgba(3, 105, 161, 0.3);
+}
+
+.filter-chip button {
+    background: none;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    padding: 0 2px;
+    font-size: 0.85rem;
+    line-height: 1;
+    opacity: 0.85;
+}
+
+.filter-chip button:hover {
+    opacity: 1;
+}
+
+.padron-inc-flag {
+    display: inline-block;
+    font-size: 0.7rem;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--danger-light);
+    color: #f87171;
+    margin-left: 4px;
+    font-weight: 600;
+}
+
+body.light-theme .padron-inc-flag {
+    color: #b91c1c;
+}
+
+.detail-summary-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-bottom: 1rem;
+    padding: 0.65rem 0.85rem;
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+}
+
+.detail-summary-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.28rem 0.65rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-color);
+    color: var(--text-main);
+    cursor: pointer;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.detail-summary-pill:hover {
+    border-color: var(--primary);
+    transform: translateY(-1px);
+}
+
+.detail-summary-pill.warn {
+    border-color: rgba(245, 158, 11, 0.5);
+    color: var(--warning);
+}
+
+.detail-summary-pill.ok {
+    border-color: rgba(16, 185, 129, 0.45);
+    color: var(--success);
+}
+
+.detail-summary-pill.err {
+    border-color: rgba(248, 113, 113, 0.55);
+    color: #f87171;
+}
+
+.detail-history-box {
+    margin-top: 0.7rem;
+    padding: 0.6rem 0.8rem;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    border: 1px dashed var(--border-color);
+    font-size: 0.84rem;
+    color: var(--text-muted);
+}
+
+.detail-error-box {
+    padding: 0.75rem 0.9rem;
+    border-radius: var(--radius-sm);
+    background: var(--danger-light);
+    border: 1px solid rgba(248, 113, 113, 0.45);
+    color: #f87171;
+    font-size: 0.85rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+body.light-theme .detail-error-box {
+    color: #b91c1c;
+}
+
+
