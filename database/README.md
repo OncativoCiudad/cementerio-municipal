@@ -4,10 +4,19 @@ Esta carpeta contiene los scripts SQL diseñados en la **Etapa 2** para migrar p
 
 ## Archivos incluidos
 
-1. [`schema.sql`](schema.sql): Extensiones (`pgcrypto`, `pg_trgm`, `unaccent`), 16 tipos enumerados, 16 tablas normalizadas, restricciones de integridad, índices B-Tree/GIN/parciales, triggers `updated_at`, trigger de protección de capacidad física, función transaccional `registrar_movimiento_fallecido(...)`, auditoría inmutable del lado de la base de datos y vistas operativas con `security_invoker = true`.
-2. [`rls_policies.sql`](rls_policies.sql): Habilitación de Row Level Security (RLS) en las 16 tablas, revocación total para `anon`, funciones `SECURITY DEFINER` de rol y políticas de mínimo privilegio para `administrador`, `operador` y `consulta`.
+1. [`schema.sql`](schema.sql): Extensiones (`pgcrypto`, `pg_trgm`, `unaccent`), 16 tipos enumerados, 16 tablas normalizadas, restricciones de integridad, índices B-Tree/GIN/parciales, triggers `updated_at`, trigger de protección de capacidad física, función transaccional base `registrar_movimiento_fallecido(...)`, auditoría inmutable del lado de la base de datos y vistas operativas con `security_invoker = true`.
+2. [`rls_policies.sql`](rls_policies.sql): Habilitación de Row Level Security (RLS) en las 16 tablas (con optimización `InitPlan (SELECT ...)` incorporada en v4.2.1), revocación total para `anon`, funciones `SECURITY DEFINER` de rol y políticas de mínimo privilegio para `administrador`, `operador` y `consulta`.
 3. [`storage_policies.sql`](storage_policies.sql): Creación del bucket privado `cementerio-fotos` (límite 10 MB, JPEG/PNG/WebP) y políticas RLS sobre `storage.objects`.
-4. [`seed_test.sql`](seed_test.sql): Datos **100 % ficticios y anonimizados** para pruebas locales y validación automática. **No ejecutar nunca en producción.**
+4. [`etapa_4_2_funciones.sql`](etapa_4_2_funciones.sql): Funciones `SECURITY INVOKER` de Etapa 4.2 / 4.2.1 para padrón paginado, buscador unificado sin acentos/mayúsculas con filtros combinados `AND` y gestión atómica de titulares (`buscar_unidades_unaccent`, `buscar_fallecidos_unaccent`, `buscar_fallecidos_filtrados_unaccent`, `buscar_titulares_unaccent`, `buscar_titulares_filtrados_unaccent`, `vincular_o_crear_titular_unidad`).
+5. [`etapa_4_3_funciones.sql`](etapa_4_3_funciones.sql): Migración aditiva y 6 funciones `SECURITY INVOKER` de **Etapa 4.3 (Fallecidos y Movimientos de Restos)**:
+   - Ampliación aditiva de `enum_tipo_movimiento` (`ingreso_externo`, `rectificacion`), `fallecidos.fecha_nacimiento` (opcional con check `fecha_defuncion >= fecha_nacimiento`), columnas administrativas de `movimientos_fallecidos` (`procedencia_externa`, `observaciones`, `movimiento_rectificado_id`, `idempotency_key`), índices únicos parciales e índice `idx_inconsistencias_origen_planilla_fila`.
+   - `buscar_padron_fallecidos_unaccent(...)`: padrón paginado multi-palabra sin acentos con filtros combinados `AND` (sector, grupo, categoría, situación actual, solo revisión).
+   - `buscar_posibles_coincidencias_fallecido(...)`: detección previa de posibles duplicados por DNI/similitud sin auto-fusión.
+   - `obtener_capacidad_unidad_preview(...)`: consulta de ocupación actual y advertencia/bloqueo de capacidad sin inferir `capacidad_fisica`.
+   - `registrar_movimiento_fallecido_v2(...)`: ejecución atómica ACID con `FOR UPDATE` (orden determinístico anti-deadlock), `idempotency_key`, control de capacidad verificada y soporte de `ingreso_inicial`, `ingreso_externo`, `traslado_interno`, `exhumacion`, `traslado_externo` y `reduccion`.
+   - `crear_fallecido_con_inhumacion(...)`: alta atómica de fallecido + inhumación/ingreso inicial opcional con idempotencia temprana y rollback completo ante error.
+   - `rectificar_movimiento_fallecido(...)`: rectificación administrativa auditable exclusiva para `administrador` (sin eliminación física de registros históricos).
+6. [`seed_test.sql`](seed_test.sql): Datos **100 % ficticios y anonimizados** para pruebas locales y validación automática. **No ejecutar nunca en producción.**
 
 ## Orden de ejecución en Supabase (SQL Editor o Supabase CLI)
 
@@ -15,20 +24,26 @@ Esta carpeta contiene los scripts SQL diseñados en la **Etapa 2** para migrar p
 # 1. Crear esquema relacional, funciones, triggers y vistas
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/schema.sql
 
-# 2. Aplicar políticas Row Level Security (RLS)
+# 2. Aplicar políticas Row Level Security (RLS con InitPlan)
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/rls_policies.sql
 
 # 3. Configurar bucket privado y políticas de Storage
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/storage_policies.sql
 
-# 4. (SOLO EN ENTORNOS DE PRUEBA / LOCAL) Cargar datos ficticios
+# 4. Aplicar funciones SECURITY INVOKER de Etapa 4.2 / 4.2.1
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_2_funciones.sql
+
+# 5. Aplicar migración aditiva y funciones SECURITY INVOKER de Etapa 4.3
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_3_funciones.sql
+
+# 6. (SOLO EN ENTORNOS DE PRUEBA / LOCAL) Cargar datos ficticios
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/seed_test.sql
 ```
 
 ## Principios de diseño aplicados
 
 - **Identidad estable:** Cada entidad usa UUID interno independiente de la numeración física (`numero_original` como `text` para conservar alfanuméricos como `12A`, `12B`).
-- **No pérdida de datos:** Se preservan valores originales (`categoria_original`, `regimen_original`, `fecha_vencimiento_original`, `texto_original_celda`, `datos_origen_jsonb`) y trazabilidad hasta planilla/hoja/fila.
-- **Separación conceptual:** Capacidad física, fallecidos alojados, disponibilidad administrativa, titularidad y vencimientos están desacoplados; nunca se infiere disponibilidad ni perpetuidad por ausencia de datos.
-- **Trazabilidad inviolable:** `auditoria_operaciones` registra cambios desde triggers de PostgreSQL e impide `UPDATE`/`DELETE` por cualquier rol.
+- **No pérdida de datos:** Se preservan valores originales (`categoria_original`, `regimen_original`, `fecha_vencimiento_original`, `texto_original_celda`, `datos_origen_jsonb`) y trazabilidad hasta planilla/hoja/fila/columna.
+- **Separación conceptual:** Capacidad física, fallecidos alojados, disponibilidad administrativa, titularidad y vencimientos están desacoplados; nunca se infiere disponibilidad, capacidad ni perpetuidad por ausencia de datos.
+- **Trazabilidad inviolable:** `movimientos_fallecidos` y `auditoria_operaciones` son append-only (sin `UPDATE`/`DELETE` por ningún rol); las rectificaciones administrativas registran asientos compensatorios inmutables.
 - **Sin secretos ni datos reales:** Ningún archivo en `database/` contiene datos personales reales ni claves de acceso.

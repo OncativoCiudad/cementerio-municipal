@@ -14,7 +14,7 @@
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="css/styles.css?v=4.2.1">
+    <link rel="stylesheet" href="css/styles.css?v=4.3">
 </head>
 <body>
     <!-- PANTALLA DE INICIO DE SESIÓN SEGURA (SUPABASE AUTH — SIN REGISTRO PÚBLICO) -->
@@ -131,10 +131,10 @@
                         <span>Panteones y Nichos</span>
                         <span class="badge" id="badge-padron-count">—</span>
                     </button>
-                    <button class="nav-item" data-tab="cuerpos" title="Próxima Etapa 4.3: Fallecidos y movimientos">
+                    <button class="nav-item" data-tab="cuerpos" title="Gestión de Restos: fallecidos, fichas y movimientos">
                         <i class="fa-solid fa-box-archive"></i>
                         <span>Gestión de Restos</span>
-                        <span class="badge">Etapa 4.3</span>
+                        <span class="badge" id="badge-fallecidos-count">—</span>
                     </button>
                     <button class="nav-item" data-tab="alquileres" title="Próxima Etapa 4.4: Concesiones y vencimientos">
                         <i class="fa-solid fa-clock"></i>
@@ -400,12 +400,122 @@
                     </div>
                 </section>
 
-                <!-- MÓDULOS EN TRANSICIÓN (CRONOGRAMA OFICIAL: 4.3, 4.4, 4.5, 4.7 Y 6) -->
+                <!-- PESTAÑA ACTIVA ETAPA 4.3: GESTIÓN DE RESTOS (FALLECIDOS Y MOVIMIENTOS ACID) -->
                 <section id="tab-cuerpos" class="tab-content" style="display:none;">
-                    <div class="card text-center" style="padding:3rem;">
-                        <i class="fa-solid fa-box-archive" style="font-size:2.5rem; color:#f59e0b; margin-bottom:1rem;"></i>
-                        <h3>Fallecidos y Movimientos — Próxima Etapa 4.3</h3>
-                        <p class="text-muted mt-3">Operará con la función transaccional ACID <code>registrar_movimiento_fallecido</code> (ingresos, traslados internos/externos y exhumaciones con historial). Actualmente podés buscar fallecidos y consultar su ubicación desde el Buscador Unificado de Panteones y Nichos.</p>
+                    <div class="pane-header">
+                        <div class="pane-title">
+                            <h2><i class="fa-solid fa-box-archive" style="color:#f59e0b;"></i> Gestión de Restos y Movimientos</h2>
+                            <p>Padrón paginado de fallecidos, fichas individuales, inhumaciones, traslados internos/externos, exhumaciones y reducciones atómicas con RLS y auditoría.</p>
+                        </div>
+                        <div class="pane-controls" style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                            <button type="button" class="btn btn-outline btn-sm" onclick="fallecidosManager.clearFilters()">
+                                <i class="fa-solid fa-filter-circle-xmark"></i> Limpiar Filtros
+                            </button>
+                            <button type="button" class="btn btn-primary btn-sm fallecidos-write-only" id="btn-nuevo-fallecido" onclick="fallecidosManager.openCreateFallecidoModal()">
+                                <i class="fa-solid fa-user-plus"></i> Nuevo Fallecido
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Barra de Búsqueda + Filtros Combinados AND en PostgreSQL -->
+                    <div class="card" style="margin-bottom: 1rem;">
+                        <div class="padron-search-bar">
+                            <div class="padron-search-input-wrap">
+                                <i class="fa-solid fa-magnifying-glass"></i>
+                                <input type="text" id="fallecidos-search-input" class="form-control" placeholder="Buscar por nombre, apellido, DNI, acta/folio, N° de unidad o ubicación (sin acentos ni mayúsculas)..." autocomplete="off">
+                            </div>
+                            <button type="button" class="btn btn-primary btn-sm" onclick="fallecidosManager.loadFallecidosPage()">
+                                <i class="fa-solid fa-search"></i> Buscar
+                            </button>
+                        </div>
+
+                        <div class="padron-filters-grid">
+                            <select id="fallecidos-filter-sector" class="form-control">
+                                <option value="">Todos los sectores</option>
+                            </select>
+                            <select id="fallecidos-filter-grupo" class="form-control">
+                                <option value="">Todos los grupos (G-01..G-30)</option>
+                            </select>
+                            <select id="fallecidos-filter-categoria" class="form-control">
+                                <option value="">Todas las categorías de unidad</option>
+                                <option value="panteon">Panteón</option>
+                                <option value="nicho">Nicho</option>
+                                <option value="nichera">Nichera</option>
+                                <option value="tumulo">Túmulo</option>
+                                <option value="parcela">Parcela</option>
+                                <option value="otra">Otra</option>
+                                <option value="sin_especificar">Sin especificar</option>
+                            </select>
+                            <select id="fallecidos-filter-situacion" class="form-control">
+                                <option value="">Todas las situaciones</option>
+                                <option value="alojado">Alojados actualmente</option>
+                                <option value="historico">Registros históricos (egresados / sin ubicación activa)</option>
+                                <option value="con_movimientos">Con movimientos registrados</option>
+                                <option value="sin_unidad">Sin unidad asociada</option>
+                            </select>
+                            <select id="fallecidos-sort-select" class="form-control">
+                                <option value="nombre_completo:asc">Orden: Nombre (A–Z)</option>
+                                <option value="nombre_completo:desc">Orden: Nombre (Z–A)</option>
+                                <option value="unidad_numero:asc">Orden: N° Unidad (A–Z)</option>
+                                <option value="fecha_defuncion:desc">Orden: Defunción (recientes)</option>
+                                <option value="fecha_ingreso:desc">Orden: Inhumación (recientes)</option>
+                            </select>
+                            <label class="padron-check-label">
+                                <input type="checkbox" id="fallecidos-filter-revision">
+                                <span>Solo requiere revisión</span>
+                            </label>
+                        </div>
+
+                        <div id="fallecidos-active-filters" class="padron-active-filters hidden"></div>
+
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-top:0.75rem; padding-top:0.65rem; border-top:1px solid var(--border-color);">
+                            <small id="fallecidos-query-status" class="text-muted">Listo para consultar PostgreSQL.</small>
+                            <div style="display:flex; align-items:center; gap:0.5rem;">
+                                <small class="text-muted">Por página:</small>
+                                <select id="fallecidos-pagesize-select" class="form-control" style="width:auto; padding:4px 8px; font-size:0.82rem;">
+                                    <option value="25" selected>25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tabla paginada de Fallecidos -->
+                    <div class="card" id="fallecidos-table-card">
+                        <div class="padron-table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Fallecido / DNI</th>
+                                        <th>Restos y Fechas</th>
+                                        <th>Situación Actual</th>
+                                        <th>Unidad y Ubicación</th>
+                                        <th>Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="fallecidos-table-body">
+                                    <tr>
+                                        <td colspan="5" class="text-center text-muted" style="padding:2rem;">
+                                            Cargando fallecidos desde PostgreSQL...
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="padron-pagination">
+                            <small id="fallecidos-pagination-info" class="text-muted">—</small>
+                            <div style="display:flex; align-items:center; gap:0.5rem;">
+                                <button type="button" class="btn btn-outline btn-sm" id="fallecidos-btn-prev" onclick="fallecidosManager.goToPage(-1)" disabled>
+                                    <i class="fa-solid fa-chevron-left"></i> Anterior
+                                </button>
+                                <span id="fallecidos-page-indicator" class="text-sm" style="min-width:60px; text-align:center; font-weight:600;">1 / 1</span>
+                                <button type="button" class="btn btn-outline btn-sm" id="fallecidos-btn-next" onclick="fallecidosManager.goToPage(1)" disabled>
+                                    Siguiente <i class="fa-solid fa-chevron-right"></i>
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </section>
 
@@ -789,13 +899,238 @@
         </div>
     </div>
 
+    <!-- MODAL ETAPA 4.3: FICHA INDIVIDUAL DEL FALLECIDO -->
+    <div id="modal-fallecido-detalle" class="modal-backdrop hidden" style="z-index: 1015;">
+        <div class="modal-content modal-lg" style="max-width: 880px; max-height: 90vh; display:flex; flex-direction:column;">
+            <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem;">
+                <h3 id="fallecido-detalle-title" style="margin:0;"><i class="fa-solid fa-person-praying"></i> Ficha de Fallecido</h3>
+                <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                    <div id="fallecido-detalle-header-actions" style="display:flex; gap:0.4rem;"></div>
+                    <button class="btn-close" onclick="ui.closeModal('modal-fallecido-detalle')">&times;</button>
+                </div>
+            </div>
+            <div id="fallecido-detalle-body" class="modal-body" style="overflow-y:auto;"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-fallecido-detalle')">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.3: ALTA / EDICIÓN DE FALLECIDO (CON DETECCIÓN DE COINCIDENCIAS E INHUMACIÓN INICIAL) -->
+    <div id="modal-fallecido-form" class="modal-backdrop hidden" style="z-index: 1025;">
+        <div class="modal-content" style="max-width: 700px; max-height: 90vh; display:flex; flex-direction:column;">
+            <div class="modal-header">
+                <h3 id="fallecido-form-title"><i class="fa-solid fa-user-plus"></i> Nuevo Fallecido</h3>
+                <button class="btn-close" onclick="ui.closeModal('modal-fallecido-form')">&times;</button>
+            </div>
+            <form id="form-fallecido" onsubmit="fallecidosManager.onFallecidoFormSubmit(event)" style="display:flex; flex-direction:column; overflow:hidden;">
+                <div class="modal-body" style="overflow-y:auto;">
+                    <div id="fform-coincidencias-box" class="dup-warning-box hidden"></div>
+
+                    <div class="form-grid-2">
+                        <div class="form-group" style="grid-column:1/-1;">
+                            <label for="fform-nombre">Nombre y apellido *:</label>
+                            <input type="text" id="fform-nombre" class="form-control" required placeholder="Apellido y Nombre completo" autocomplete="off">
+                        </div>
+                        <div class="form-group">
+                            <label for="fform-dni">DNI (opcional, único si se informa):</label>
+                            <input type="text" id="fform-dni" class="form-control" placeholder="Ej. 12345678" autocomplete="off">
+                        </div>
+                        <div class="form-group">
+                            <label for="fform-acta">Acta / Folio (opcional):</label>
+                            <input type="text" id="fform-acta" class="form-control" placeholder="Ej. Acta 120 / Folio 45">
+                        </div>
+                        <div class="form-group">
+                            <label for="fform-fecha-nac">Fecha de nacimiento (opcional):</label>
+                            <input type="date" id="fform-fecha-nac" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label for="fform-fecha-def">Fecha de fallecimiento (opcional):</label>
+                            <input type="date" id="fform-fecha-def" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label for="fform-tipo-restos">Tipo de restos:</label>
+                            <select id="fform-tipo-restos" class="form-control">
+                                <option value="desconocido">Sin especificar</option>
+                                <option value="ataud">Ataúd / Cuerpo completo</option>
+                                <option value="urna_cenizas">Urna de cenizas</option>
+                                <option value="restos_oseos">Restos óseos</option>
+                                <option value="reducido">Restos reducidos</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="display:flex; align-items:flex-end;">
+                            <label class="padron-check-label">
+                                <input type="checkbox" id="fform-requiere-revision">
+                                <span>Marcar para revisión administrativa</span>
+                            </label>
+                        </div>
+                        <div class="form-group" style="grid-column:1/-1;">
+                            <label for="fform-observaciones">Observaciones:</label>
+                            <textarea id="fform-observaciones" class="form-control" rows="2" placeholder="Notas administrativas opcionales..."></textarea>
+                        </div>
+                    </div>
+
+                    <!-- Inhumación / Ingreso inicial atómico (solo en Alta) -->
+                    <div id="fform-inhumacion-section" style="margin-top:0.85rem; padding-top:0.85rem; border-top:1px solid var(--border-color);">
+                        <h4 style="margin:0 0 0.65rem 0; font-size:0.95rem; color:#0284c7;">
+                            <i class="fa-solid fa-monument"></i> Inhumación / Ingreso Inicial en Unidad Funeraria (opcional, transacción atómica)
+                        </h4>
+                        <div class="form-grid-2">
+                            <div class="form-group">
+                                <label for="fform-tipo-ingreso">Tipo de ingreso:</label>
+                                <select id="fform-tipo-ingreso" class="form-control">
+                                    <option value="ingreso_inicial">Inhumación inicial</option>
+                                    <option value="ingreso_externo">Ingreso desde otro cementerio</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="fform-fecha-inhumacion">Fecha de inhumación / ingreso:</label>
+                                <input type="date" id="fform-fecha-inhumacion" class="form-control">
+                            </div>
+                            <div class="form-group" id="fform-procedencia-wrap" style="grid-column:1/-1; display:none;">
+                                <label for="fform-procedencia-externa">Procedencia externa (cementerio / localidad de origen) *:</label>
+                                <input type="text" id="fform-procedencia-externa" class="form-control" placeholder="Ej. Cementerio Municipal de Río Segundo">
+                            </div>
+                            <div class="form-group" style="grid-column:1/-1;">
+                                <label for="fform-unidad-search">Asociar a una unidad funeraria existente (buscar por N°, código, calle o sector):</label>
+                                <input type="text" id="fform-unidad-search" class="form-control" placeholder="Escribí el número de panteón o nicho..." autocomplete="off">
+                                <div id="fform-unit-results" class="titular-pick-list"></div>
+                                <div id="fform-selected-unit-box"></div>
+                            </div>
+                            <div class="form-group">
+                                <label for="fform-ordenanza">Expediente / Autorización (opcional):</label>
+                                <input type="text" id="fform-ordenanza" class="form-control" placeholder="Ej. Exp. 1234/2026">
+                            </div>
+                            <div class="form-group">
+                                <label for="fform-motivo-ingreso">Motivo / Referencia (opcional):</label>
+                                <input type="text" id="fform-motivo-ingreso" class="form-control" placeholder="Por defecto: Inhumación inicial">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-fallecido-form')">Cancelar</button>
+                    <button type="submit" id="fform-submit-btn" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Guardar Fallecido</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.3: REGISTRO DE MOVIMIENTO DE RESTOS (CON PREVIEW Y CONFIRMACIÓN) -->
+    <div id="modal-movimiento-restos" class="modal-backdrop hidden" style="z-index: 1035;">
+        <div class="modal-content" style="max-width: 720px; max-height: 92vh; display:flex; flex-direction:column;">
+            <div class="modal-header">
+                <h3 id="mov-modal-title"><i class="fa-solid fa-right-left"></i> Registrar Movimiento de Restos</h3>
+                <button class="btn-close" onclick="ui.closeModal('modal-movimiento-restos')">&times;</button>
+            </div>
+            <form id="form-movimiento-restos" onsubmit="fallecidosManager.prepareMovementConfirmation(event)" style="display:flex; flex-direction:column; overflow:hidden;">
+                <div class="modal-body" style="overflow-y:auto;">
+                    <!-- Vista previa en vivo de Origen -> Destino -->
+                    <div id="mov-preview-box"></div>
+
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label for="mov-tipo-select">Tipo de movimiento *:</label>
+                            <select id="mov-tipo-select" class="form-control" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="mov-fecha">Fecha efectiva *:</label>
+                            <input type="date" id="mov-fecha" class="form-control" required>
+                        </div>
+
+                        <div class="form-group" id="mov-destino-unit-wrap" style="grid-column:1/-1;">
+                            <label id="mov-destino-unit-label" for="mov-destino-search">Buscar y seleccionar unidad funeraria de destino *:</label>
+                            <input type="text" id="mov-destino-search" class="form-control" placeholder="Escribí el número de unidad, sector o grupo destino..." autocomplete="off">
+                            <div id="mov-destino-results" class="titular-pick-list"></div>
+                            <div id="mov-selected-dest-box"></div>
+                        </div>
+
+                        <div class="form-group" id="mov-destino-externo-wrap" style="grid-column:1/-1; display:none;">
+                            <label for="mov-destino-externo">Destino externo (cementerio / crematorio / localidad) *:</label>
+                            <input type="text" id="mov-destino-externo" class="form-control" placeholder="Ej. Cementerio Parque Córdoba / Crematorio ...">
+                        </div>
+
+                        <div class="form-group" id="mov-procedencia-externa-wrap" style="grid-column:1/-1; display:none;">
+                            <label for="mov-procedencia-externa">Procedencia externa (cementerio / localidad de origen) *:</label>
+                            <input type="text" id="mov-procedencia-externa" class="form-control" placeholder="Ej. Cementerio Municipal de Laguna Larga">
+                        </div>
+
+                        <div class="form-group" style="grid-column:1/-1;">
+                            <label for="mov-motivo">Motivo administrativo *:</label>
+                            <input type="text" id="mov-motivo" class="form-control" required placeholder="Ej. Solicitud familiar de traslado, exhumación autorizada...">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="mov-ordenanza">Expediente / Ordenanza / Documentación:</label>
+                            <input type="text" id="mov-ordenanza" class="form-control" placeholder="Ej. Exp. 452/2026 - Autorización Municipal">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="mov-observaciones">Observaciones adicionales:</label>
+                            <input type="text" id="mov-observaciones" class="form-control" placeholder="Detalle complementario opcional...">
+                        </div>
+                    </div>
+
+                    <!-- Panel de confirmación previa obligatoria -->
+                    <div id="mov-confirm-box" class="mov-confirm-box hidden"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-movimiento-restos')">Cancelar</button>
+                    <button type="submit" id="mov-btn-review" class="btn btn-primary">
+                        <i class="fa-solid fa-clipboard-check"></i> Revisar y Confirmar
+                    </button>
+                    <button type="button" id="mov-btn-confirm-exec" class="btn btn-primary" style="display:none; background:#059669;" onclick="fallecidosManager.executeConfirmedMovement()">
+                        <i class="fa-solid fa-check-double"></i> Confirmar y Registrar Movimiento
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.3: RECTIFICACIÓN ADMINISTRATIVA DE MOVIMIENTO (SOLO ADMINISTRADOR) -->
+    <div id="modal-rectificar-movimiento" class="modal-backdrop hidden" style="z-index: 1045;">
+        <div class="modal-content modal-sm" style="max-width: 500px;">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-rotate-left" style="color:#f59e0b;"></i> Rectificación Administrativa</h3>
+                <button class="btn-close" onclick="ui.closeModal('modal-rectificar-movimiento')">&times;</button>
+            </div>
+            <form id="form-rectificar-movimiento" onsubmit="fallecidosManager.onRectifySubmit(event)">
+                <div class="modal-body">
+                    <div id="rect-mov-summary" class="detail-subcard" style="margin-bottom:0.85rem;"></div>
+                    <p class="text-sm text-muted" style="margin-bottom:0.85rem;">
+                        <strong>Atención (solo Administrador):</strong> ningún registro histórico será eliminado. Se registrará un asiento compensatorio inmutable <code>rectificacion</code> y se restituirá el estado de ocupación previo de forma atómica y auditada.
+                    </p>
+                    <div class="form-group">
+                        <label for="rect-motivo">Motivo de la rectificación *:</label>
+                        <input type="text" id="rect-motivo" class="form-control" required placeholder="Ej. Error de carga en unidad destino">
+                    </div>
+                    <div class="form-group">
+                        <label for="rect-ordenanza">Expediente / Autorización (opcional):</label>
+                        <input type="text" id="rect-ordenanza" class="form-control" placeholder="Ej. Nota administrativa 2026-...">
+                    </div>
+                    <div class="form-group">
+                        <label for="rect-observaciones">Observaciones (opcional):</label>
+                        <textarea id="rect-observaciones" class="form-control" rows="2"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-rectificar-movimiento')">Cancelar</button>
+                    <button type="submit" id="rect-submit-btn" class="btn btn-primary" style="background:#d97706;">
+                        <i class="fa-solid fa-shield-halved"></i> Confirmar Rectificación
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- SDK Oficial de Supabase v2 (sin claves privilegiadas, sin Google Sheets ni GViz) -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-    <script src="js/supabaseConfig.js?v=4.2.1"></script>
-    <script src="js/supabaseClient.js?v=4.2.1"></script>
-    <script src="js/storageService.js?v=4.2.1"></script>
-    <script src="js/auth.js?v=4.2.1"></script>
-    <script src="js/padronManager.js?v=4.2.1"></script>
-    <script src="js/app.js?v=4.2.1"></script>
+    <script src="js/supabaseConfig.js?v=4.3"></script>
+    <script src="js/supabaseClient.js?v=4.3"></script>
+    <script src="js/storageService.js?v=4.3"></script>
+    <script src="js/auth.js?v=4.3"></script>
+    <script src="js/padronManager.js?v=4.3"></script>
+    <script src="js/fallecidosManager.js?v=4.3"></script>
+    <script src="js/app.js?v=4.3"></script>
 </body>
 </html>

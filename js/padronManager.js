@@ -1040,6 +1040,9 @@ class PadronManager {
                             </div>
                         </div>
                         <div style="display:flex; gap:0.4rem; flex-wrap:wrap; justify-content:flex-end;">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="fallecidosManager.openFallecidoDetail('${this.esc(f.id)}')" title="Abrir ficha individual del fallecido">
+                                <i class="fa-solid fa-person-praying"></i> Ficha Fallecido
+                            </button>
                             ${unitButtons || '<span class="text-muted text-sm">Sin unidad asociada</span>'}
                         </div>
                     </div>`;
@@ -1522,25 +1525,36 @@ class PadronManager {
                             : '<div class="detail-history-box"><i class="fa-solid fa-clock-rotate-left" style="margin-right:5px;"></i> <strong>Historial de titularidad anterior (0):</strong> sin cambios ni cierres previos registrados; solo consta la titularidad vigente actual.</div>'}`}
                 </div>
 
-                <!-- 3. FALLECIDOS ALOJADOS -->
+                <!-- 3. FALLECIDOS ALOJADOS (INTEGRACIÓN ETAPA 4.3) -->
                 <div class="detail-section" id="detail-section-fallecidos">
                     <div class="detail-section-header">
                         <h4><i class="fa-solid fa-box-archive" style="color:#f59e0b;"></i> Fallecidos Alojados (${errs.ocupaciones ? 'Error' : `${activosFal.length} actuales · ${historicosFal.length} históricos`})</h4>
-                        <span class="text-sm text-muted">Movimientos y traslados en Etapa 4.3</span>
+                        ${writable ? `<button type="button" class="btn btn-secondary btn-sm" onclick="fallecidosManager.openCreateFallecidoModal('${this.esc(u.id)}')">
+                            <i class="fa-solid fa-user-plus"></i> Inhumar / Ingresar Fallecido
+                        </button>` : '<span class="text-sm text-muted">Solo lectura</span>'}
                     </div>
                     ${errs.ocupaciones
                         ? renderSectionError('fallecidos y ocupaciones', errs.ocupaciones)
                         : `${activosFal.length
                             ? `<div class="detail-list">${activosFal.map((o, idx) => {
                                 const f = o.fallecido || {};
+                                const fid = f.id || o.fallecido_id;
                                 return `<div class="detail-list-item">
                                     <div>
                                         <strong>${idx + 1}. ${this.esc(f.nombre_completo || 'Sin nombre')}</strong>
                                         ${f.texto_original_celda && f.texto_original_celda !== f.nombre_completo ? `<div class="padron-cell-sub">Texto original celda: "${this.esc(f.texto_original_celda)}"</div>` : ''}
+                                        <div class="padron-cell-sub">
+                                            ${f.dni ? `DNI ${this.esc(f.dni)} · ` : ''}
+                                            ${o.fecha_ingreso ? `Ingreso: ${this.esc(this._formatDate(o.fecha_ingreso))}` : (o.fecha_ingreso_original || 'Fecha ingreso s/d')}
+                                        </div>
                                     </div>
-                                    <div class="padron-cell-sub">
-                                        ${f.dni ? `DNI ${this.esc(f.dni)} · ` : ''}
-                                        ${o.fecha_ingreso ? `Ingreso: ${this.esc(this._formatDate(o.fecha_ingreso))}` : (o.fecha_ingreso_original || 'Fecha ingreso s/d')}
+                                    <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                                        ${fid ? `<button type="button" class="btn btn-outline btn-sm" onclick="fallecidosManager.openFallecidoDetail('${this.esc(fid)}')" title="Abrir ficha individual del fallecido">
+                                            <i class="fa-solid fa-eye"></i> Ficha
+                                        </button>` : ''}
+                                        ${writable && fid ? `<button type="button" class="btn btn-primary btn-sm" onclick="fallecidosManager.openMovementModal('${this.esc(fid)}')" title="Registrar traslado, exhumación o reducción">
+                                            <i class="fa-solid fa-right-left"></i> Mover
+                                        </button>` : ''}
                                     </div>
                                 </div>`;
                             }).join('')}</div>`
@@ -1548,12 +1562,18 @@ class PadronManager {
                         ${historicosFal.length
                             ? `<details class="mt-3" open>
                                     <summary class="text-sm" style="cursor:pointer; font-weight:600;">Ocupaciones históricas anteriores (${historicosFal.length})</summary>
-                                    <div class="detail-list" style="margin-top:0.5rem;">${historicosFal.map((o) => `
-                                        <div class="detail-list-item">
-                                            <strong>${this.esc(o.fallecido?.nombre_completo || 'Sin nombre')}</strong>
-                                            <span class="padron-cell-sub">Egreso: ${this.esc(this._formatDate(o.fecha_egreso) || '—')} (${this.esc(o.motivo_egreso || 'Sin motivo')})</span>
-                                        </div>
-                                    `).join('')}</div>
+                                    <div class="detail-list" style="margin-top:0.5rem;">${historicosFal.map((o) => {
+                                        const fid = o.fallecido?.id || o.fallecido_id;
+                                        return `<div class="detail-list-item">
+                                            <div>
+                                                <strong>${this.esc(o.fallecido?.nombre_completo || 'Sin nombre')}</strong>
+                                                <div class="padron-cell-sub">Egreso: ${this.esc(this._formatDate(o.fecha_egreso) || '—')} (${this.esc(o.motivo_egreso || 'Sin motivo')})</div>
+                                            </div>
+                                            ${fid ? `<button type="button" class="btn btn-outline btn-sm" onclick="fallecidosManager.openFallecidoDetail('${this.esc(fid)}')">
+                                                <i class="fa-solid fa-eye"></i> Ficha
+                                            </button>` : ''}
+                                        </div>`;
+                                    }).join('')}</div>
                                </details>`
                             : '<div class="detail-history-box"><i class="fa-solid fa-clock-rotate-left" style="margin-right:5px;"></i> <strong>Ocupaciones históricas anteriores (0):</strong> sin egresos, traslados ni exhumaciones anteriores registradas.</div>'}`}
                 </div>

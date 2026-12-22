@@ -1580,4 +1580,81 @@ body.light-theme .detail-error-box {
     color: #b91c1c;
 }
 
+/* ==========================================================================
+   ETAPA 4.3 — GESTIÓN DE RESTOS, VISTA PREVIA ORIGEN/DESTINO Y CONFIRMACIÓN
+   ========================================================================== */
+.btn-link-inline {
+    background: none;
+    border: none;
+    padding: 0;
+    color: #38bdf8;
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+}
+
+body.light-theme .btn-link-inline {
+    color: #0284c7;
+}
+
+.btn-link-inline:hover {
+    text-decoration: underline;
+}
+
+.mov-preview-grid {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 0.75rem;
+    align-items: center;
+    margin-bottom: 1rem;
+}
+
+.mov-preview-card {
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 0.75rem 0.9rem;
+    min-height: 74px;
+}
+
+.mov-preview-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    margin-bottom: 0.35rem;
+}
+
+.mov-preview-arrow {
+    color: var(--primary);
+    font-size: 1.2rem;
+    text-align: center;
+}
+
+.mov-confirm-box {
+    margin-top: 0.9rem;
+    padding: 0.85rem 1rem;
+    border-radius: var(--radius-md);
+    background: var(--primary-light);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+}
+
+.dup-warning-box {
+    margin-bottom: 0.9rem;
+    padding: 0.75rem 0.9rem;
+    border-radius: var(--radius-md);
+    background: var(--warning-light);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+@media (max-width: 720px) {
+    .mov-preview-grid {
+        grid-template-columns: 1fr;
+    }
+    .mov-preview-arrow {
+        transform: rotate(90deg);
+    }
+}
+
+
 

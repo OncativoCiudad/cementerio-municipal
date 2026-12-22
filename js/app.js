@@ -109,12 +109,17 @@ class AppUI {
         });
         const padronBadge = document.getElementById('badge-padron-count');
         if (padronBadge) padronBadge.textContent = '—';
+        const falBadge = document.getElementById('badge-fallecidos-count');
+        if (falBadge) falBadge.textContent = '—';
         const previewBox = document.getElementById('storage-test-preview');
         if (previewBox) {
             previewBox.innerHTML = '<p class="text-muted text-sm">Presioná el botón para solicitar una URL firmada temporal (miniatura WebP) desde Supabase Storage privado.</p>';
         }
         if (window.padronManager && typeof window.padronManager.resetOnLogout === 'function') {
             window.padronManager.resetOnLogout();
+        }
+        if (window.fallecidosManager && typeof window.fallecidosManager.resetOnLogout === 'function') {
+            window.fallecidosManager.resetOnLogout();
         }
     }
 
@@ -153,6 +158,7 @@ class AppUI {
             this._setText('stat-unidades', cUnidades.toLocaleString('es-AR'));
             this._setText('stat-fotos', cFotos.toLocaleString('es-AR'));
             this._setText('badge-padron-count', cUnidades.toLocaleString('es-AR'));
+            this._setText('badge-fallecidos-count', cFallecidos.toLocaleString('es-AR'));
             this._setText('kpi-inconsistencias', canInc && cInc !== null ? cInc.toLocaleString('es-AR') : 'Restringido');
             this._setText('kpi-auditoria', canAud && cAud !== null ? cAud.toLocaleString('es-AR') : 'Solo Admin');
 
@@ -288,6 +294,9 @@ class AppUI {
         if (tabId === 'panteones' && window.padronManager && typeof window.padronManager.onTabActivated === 'function') {
             window.padronManager.onTabActivated();
         }
+        if (tabId === 'cuerpos' && window.fallecidosManager && typeof window.fallecidosManager.onTabActivated === 'function') {
+            window.fallecidosManager.onTabActivated();
+        }
     }
 
     closeModal(modalId) {
@@ -303,11 +312,14 @@ class AppUI {
             modal.classList.add('hidden');
             modal.style.setProperty('display', 'none', 'important');
         });
+        this._modalZIndex = 1050;
     }
 
     openModal(modalId) {
         const modal = document.getElementById(modalId);
         if (modal) {
+            this._modalZIndex = Math.max(this._modalZIndex || 1050, 1050) + 5;
+            modal.style.zIndex = String(this._modalZIndex);
             modal.classList.remove('hidden');
             modal.style.setProperty('display', 'flex', 'important');
         }
