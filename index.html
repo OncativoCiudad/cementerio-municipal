@@ -14,7 +14,7 @@
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="css/styles.css?v=4.3">
+    <link rel="stylesheet" href="css/styles.css?v=4.3.1">
 </head>
 <body>
     <!-- PANTALLA DE INICIO DE SESIÓN SEGURA (SUPABASE AUTH — SIN REGISTRO PÚBLICO) -->
@@ -449,9 +449,9 @@
                             <select id="fallecidos-filter-situacion" class="form-control">
                                 <option value="">Todas las situaciones</option>
                                 <option value="alojado">Alojados actualmente</option>
-                                <option value="historico">Registros históricos (egresados / sin ubicación activa)</option>
+                                <option value="historico">Registros históricos (egresados)</option>
                                 <option value="con_movimientos">Con movimientos registrados</option>
-                                <option value="sin_unidad">Sin unidad asociada</option>
+                                <option value="sin_unidad">Sin ubicación asignada (excepcional)</option>
                             </select>
                             <select id="fallecidos-sort-select" class="form-control">
                                 <option value="nombre_completo:asc">Orden: Nombre (A–Z)</option>
@@ -918,99 +918,172 @@
 
     <!-- MODAL ETAPA 4.3: ALTA / EDICIÓN DE FALLECIDO (CON DETECCIÓN DE COINCIDENCIAS E INHUMACIÓN INICIAL) -->
     <div id="modal-fallecido-form" class="modal-backdrop hidden" style="z-index: 1025;">
-        <div class="modal-content" style="max-width: 700px; max-height: 90vh; display:flex; flex-direction:column;">
+        <div class="modal-content fform-modal-content">
             <div class="modal-header">
                 <h3 id="fallecido-form-title"><i class="fa-solid fa-user-plus"></i> Nuevo Fallecido</h3>
-                <button class="btn-close" onclick="ui.closeModal('modal-fallecido-form')">&times;</button>
+                <button type="button" class="btn-close" onclick="ui.closeModal('modal-fallecido-form')">&times;</button>
             </div>
-            <form id="form-fallecido" onsubmit="fallecidosManager.onFallecidoFormSubmit(event)" style="display:flex; flex-direction:column; overflow:hidden;">
-                <div class="modal-body" style="overflow-y:auto;">
+            <form id="form-fallecido" class="fform-modal-form" onsubmit="fallecidosManager.onFallecidoFormSubmit(event)">
+                <div class="modal-body fform-modal-body" id="fform-scroll-body">
+                    <!-- Barra rápida de los 3 bloques en modo Alta -->
+                    <div id="fform-steps-nav" class="fform-steps-nav">
+                        <a href="#fform-block-datos" onclick="event.preventDefault(); document.getElementById('fform-block-datos')?.scrollIntoView({behavior:'smooth', block:'start'});">
+                            <span class="fform-step-num">1</span> Datos personales
+                        </a>
+                        <a href="#fform-block-ingreso" onclick="event.preventDefault(); document.getElementById('fform-block-ingreso')?.scrollIntoView({behavior:'smooth', block:'start'});">
+                            <span class="fform-step-num">2</span> Tipo de ingreso
+                        </a>
+                        <a href="#fform-block-unidad" id="fform-step-link-unidad" onclick="event.preventDefault(); document.getElementById('fform-block-unidad')?.scrollIntoView({behavior:'smooth', block:'start'});">
+                            <span class="fform-step-num">3</span> Unidad destino <span class="tag-status red" id="fform-step-unit-badge" style="margin-left:4px; font-size:0.68rem;">Obligatoria</span>
+                        </a>
+                    </div>
+
                     <div id="fform-coincidencias-box" class="dup-warning-box hidden"></div>
 
-                    <div class="form-grid-2">
-                        <div class="form-group" style="grid-column:1/-1;">
-                            <label for="fform-nombre">Nombre y apellido *:</label>
-                            <input type="text" id="fform-nombre" class="form-control" required placeholder="Apellido y Nombre completo" autocomplete="off">
+                    <!-- BLOQUE 1: DATOS PERSONALES -->
+                    <div id="fform-block-datos" class="fform-block">
+                        <div class="fform-block-header">
+                            <h4><span class="fform-step-badge">1</span> Datos personales</h4>
+                            <small class="text-muted">Identificación del fallecido</small>
                         </div>
-                        <div class="form-group">
-                            <label for="fform-dni">DNI (opcional, único si se informa):</label>
-                            <input type="text" id="fform-dni" class="form-control" placeholder="Ej. 12345678" autocomplete="off">
-                        </div>
-                        <div class="form-group">
-                            <label for="fform-acta">Acta / Folio (opcional):</label>
-                            <input type="text" id="fform-acta" class="form-control" placeholder="Ej. Acta 120 / Folio 45">
-                        </div>
-                        <div class="form-group">
-                            <label for="fform-fecha-nac">Fecha de nacimiento (opcional):</label>
-                            <input type="date" id="fform-fecha-nac" class="form-control">
-                        </div>
-                        <div class="form-group">
-                            <label for="fform-fecha-def">Fecha de fallecimiento (opcional):</label>
-                            <input type="date" id="fform-fecha-def" class="form-control">
-                        </div>
-                        <div class="form-group">
-                            <label for="fform-tipo-restos">Tipo de restos:</label>
-                            <select id="fform-tipo-restos" class="form-control">
-                                <option value="desconocido">Sin especificar</option>
-                                <option value="ataud">Ataúd / Cuerpo completo</option>
-                                <option value="urna_cenizas">Urna de cenizas</option>
-                                <option value="restos_oseos">Restos óseos</option>
-                                <option value="reducido">Restos reducidos</option>
-                            </select>
-                        </div>
-                        <div class="form-group" style="display:flex; align-items:flex-end;">
-                            <label class="padron-check-label">
-                                <input type="checkbox" id="fform-requiere-revision">
-                                <span>Marcar para revisión administrativa</span>
-                            </label>
-                        </div>
-                        <div class="form-group" style="grid-column:1/-1;">
-                            <label for="fform-observaciones">Observaciones:</label>
-                            <textarea id="fform-observaciones" class="form-control" rows="2" placeholder="Notas administrativas opcionales..."></textarea>
+                        <div class="form-grid-2">
+                            <div class="form-group" style="grid-column:1/-1;">
+                                <label for="fform-nombre">Nombre y apellido *:</label>
+                                <input type="text" id="fform-nombre" class="form-control" required placeholder="Apellido y Nombre completo" autocomplete="off">
+                            </div>
+                            <div class="form-group">
+                                <label for="fform-dni">DNI (opcional, único si se informa):</label>
+                                <input type="text" id="fform-dni" class="form-control" placeholder="Ej. 12345678" autocomplete="off">
+                            </div>
+                            <div class="form-group">
+                                <label for="fform-acta">Acta / Folio (opcional):</label>
+                                <input type="text" id="fform-acta" class="form-control" placeholder="Ej. Acta 120 / Folio 45">
+                            </div>
+                            <div class="form-group">
+                                <label for="fform-fecha-nac">Fecha de nacimiento (opcional):</label>
+                                <input type="date" id="fform-fecha-nac" class="form-control">
+                            </div>
+                            <div class="form-group">
+                                <label for="fform-fecha-def">Fecha de fallecimiento (opcional):</label>
+                                <input type="date" id="fform-fecha-def" class="form-control">
+                            </div>
+                            <div class="form-group">
+                                <label for="fform-tipo-restos">Tipo de restos:</label>
+                                <select id="fform-tipo-restos" class="form-control">
+                                    <option value="desconocido">Sin especificar</option>
+                                    <option value="ataud">Ataúd / Cuerpo completo</option>
+                                    <option value="urna_cenizas">Urna de cenizas</option>
+                                    <option value="restos_oseos">Restos óseos</option>
+                                    <option value="reducido">Restos reducidos</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="display:flex; align-items:flex-end;">
+                                <label class="padron-check-label">
+                                    <input type="checkbox" id="fform-requiere-revision">
+                                    <span>Marcar para revisión administrativa</span>
+                                </label>
+                            </div>
+                            <div class="form-group" style="grid-column:1/-1; margin-bottom:0;">
+                                <label for="fform-observaciones">Observaciones:</label>
+                                <textarea id="fform-observaciones" class="form-control" rows="2" placeholder="Notas administrativas opcionales..."></textarea>
+                            </div>
                         </div>
                     </div>
 
-                    <!-- Inhumación / Ingreso inicial atómico (solo en Alta) -->
-                    <div id="fform-inhumacion-section" style="margin-top:0.85rem; padding-top:0.85rem; border-top:1px solid var(--border-color);">
-                        <h4 style="margin:0 0 0.65rem 0; font-size:0.95rem; color:#0284c7;">
-                            <i class="fa-solid fa-monument"></i> Inhumación / Ingreso Inicial en Unidad Funeraria (opcional, transacción atómica)
-                        </h4>
+                    <!-- BLOQUE 2: TIPO DE INGRESO (SOLO EN ALTA) -->
+                    <div id="fform-block-ingreso" class="fform-block">
+                        <div class="fform-block-header">
+                            <h4><span class="fform-step-badge">2</span> Tipo de ingreso</h4>
+                            <small class="text-muted">Guardado atómico en una misma transacción</small>
+                        </div>
+
                         <div class="form-grid-2">
-                            <div class="form-group">
-                                <label for="fform-tipo-ingreso">Tipo de ingreso:</label>
-                                <select id="fform-tipo-ingreso" class="form-control">
-                                    <option value="ingreso_inicial">Inhumación inicial</option>
-                                    <option value="ingreso_externo">Ingreso desde otro cementerio</option>
+                            <div class="form-group" style="grid-column:1/-1;">
+                                <label for="fform-tipo-ingreso">Modalidad de alta / ingreso *:</label>
+                                <select id="fform-tipo-ingreso" class="form-control" required>
+                                    <option value="ingreso_inicial" selected>Inhumación inicial (requiere unidad funeraria destino)</option>
+                                    <option value="ingreso_externo">Ingreso de restos desde otro cementerio (requiere procedencia y unidad destino)</option>
+                                    <option value="sin_ubicacion">Registro excepcional sin ubicación asignada (requiere motivo obligatorio)</option>
                                 </select>
                             </div>
-                            <div class="form-group">
-                                <label for="fform-fecha-inhumacion">Fecha de inhumación / ingreso:</label>
+
+                            <div class="form-group" id="fform-fecha-inh-wrap">
+                                <label for="fform-fecha-inhumacion">Fecha de inhumación / ingreso *:</label>
                                 <input type="date" id="fform-fecha-inhumacion" class="form-control">
                             </div>
+
+                            <div class="form-group" id="fform-ordenanza-wrap">
+                                <label for="fform-ordenanza">Expediente / Autorización (opcional):</label>
+                                <input type="text" id="fform-ordenanza" class="form-control" placeholder="Ej. Exp. 1234/2026">
+                            </div>
+
                             <div class="form-group" id="fform-procedencia-wrap" style="grid-column:1/-1; display:none;">
                                 <label for="fform-procedencia-externa">Procedencia externa (cementerio / localidad de origen) *:</label>
                                 <input type="text" id="fform-procedencia-externa" class="form-control" placeholder="Ej. Cementerio Municipal de Río Segundo">
                             </div>
-                            <div class="form-group" style="grid-column:1/-1;">
-                                <label for="fform-unidad-search">Asociar a una unidad funeraria existente (buscar por N°, código, calle o sector):</label>
-                                <input type="text" id="fform-unidad-search" class="form-control" placeholder="Escribí el número de panteón o nicho..." autocomplete="off">
-                                <div id="fform-unit-results" class="titular-pick-list"></div>
-                                <div id="fform-selected-unit-box"></div>
+
+                            <div id="fform-sin-ubicacion-alert" class="fform-exceptional-alert hidden" style="grid-column:1/-1;">
+                                <i class="fa-solid fa-triangle-exclamation"></i>
+                                <div>
+                                    <strong>Registro excepcional sin ubicación asignada:</strong> se creará únicamente la ficha personal del fallecido como pendiente de ubicación (<strong>no</strong> se clasificará como registro histórico ni egresado). Indicá obligatoriamente el motivo administrativo.
+                                </div>
                             </div>
-                            <div class="form-group">
-                                <label for="fform-ordenanza">Expediente / Autorización (opcional):</label>
-                                <input type="text" id="fform-ordenanza" class="form-control" placeholder="Ej. Exp. 1234/2026">
-                            </div>
-                            <div class="form-group">
-                                <label for="fform-motivo-ingreso">Motivo / Referencia (opcional):</label>
+
+                            <div class="form-group" style="grid-column:1/-1; margin-bottom:0;">
+                                <label id="fform-motivo-label" for="fform-motivo-ingreso">Motivo / Referencia del ingreso (opcional):</label>
                                 <input type="text" id="fform-motivo-ingreso" class="form-control" placeholder="Por defecto: Inhumación inicial">
                             </div>
+                        </div>
+                    </div>
+
+                    <!-- BLOQUE 3: UNIDAD FUNERARIA DE DESTINO (OBLIGATORIO PARA INHUMACIÓN / INGRESO EXTERNO) -->
+                    <div id="fform-block-unidad" class="fform-block fform-block-unit">
+                        <div class="fform-block-header">
+                            <h4><span class="fform-step-badge">3</span> Unidad funeraria de destino</h4>
+                            <span id="fform-unit-status-badge" class="tag-status red">Obligatoria</span>
+                        </div>
+
+                        <p class="text-sm text-muted" style="margin:0 0 0.7rem 0;">
+                            Buscá y seleccioná la unidad donde se alojarán los restos. Podés filtrar por número, categoría, sector y grupo para distinguir unidades con numeración repetida.
+                        </p>
+
+                        <!-- Tarjeta de unidad seleccionada / preseleccionada -->
+                        <div id="fform-selected-unit-box"></div>
+
+                        <!-- Controles de búsqueda multi-criterio de unidades existentes -->
+                        <div id="fform-unit-picker-controls">
+                            <div class="fform-unit-filters">
+                                <input type="text" id="fform-unidad-search" class="form-control" placeholder="N° de unidad, código, calle o zona (ej. 3109, 12 BIS)..." autocomplete="off">
+                                <select id="fform-unidad-cat" class="form-control" title="Filtrar por categoría">
+                                    <option value="">Todas las categorías</option>
+                                    <option value="panteon">Panteón</option>
+                                    <option value="nicho">Nicho</option>
+                                    <option value="nichera">Nichera</option>
+                                    <option value="tumulo">Túmulo</option>
+                                    <option value="parcela">Parcela</option>
+                                    <option value="otra">Otra</option>
+                                    <option value="sin_especificar">Sin especificar</option>
+                                </select>
+                                <select id="fform-unidad-sector" class="form-control" title="Filtrar por sector">
+                                    <option value="">Todos los sectores</option>
+                                </select>
+                                <select id="fform-unidad-grupo" class="form-control" title="Filtrar por grupo">
+                                    <option value="">Todos los grupos</option>
+                                </select>
+                            </div>
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-top:0.5rem;">
+                                <small id="fform-unit-search-hint" class="text-muted">Escribí un número o seleccioná categoría/sector/grupo para listar unidades.</small>
+                                <button type="button" class="btn btn-outline btn-sm" onclick="fallecidosManager.searchUnitsForPicker(document.getElementById('fform-unidad-search')?.value || '', 'form')">
+                                    <i class="fa-solid fa-magnifying-glass"></i> Buscar unidades
+                                </button>
+                            </div>
+                            <div id="fform-unit-results" class="titular-pick-list" style="margin-top:0.55rem;"></div>
                         </div>
                     </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-fallecido-form')">Cancelar</button>
-                    <button type="submit" id="fform-submit-btn" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Guardar Fallecido</button>
+                    <button type="submit" id="fform-submit-btn" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Guardar Fallecido e Inhumar</button>
                 </div>
             </form>
         </div>
@@ -1023,8 +1096,8 @@
                 <h3 id="mov-modal-title"><i class="fa-solid fa-right-left"></i> Registrar Movimiento de Restos</h3>
                 <button class="btn-close" onclick="ui.closeModal('modal-movimiento-restos')">&times;</button>
             </div>
-            <form id="form-movimiento-restos" onsubmit="fallecidosManager.prepareMovementConfirmation(event)" style="display:flex; flex-direction:column; overflow:hidden;">
-                <div class="modal-body" style="overflow-y:auto;">
+            <form id="form-movimiento-restos" class="fform-modal-form" onsubmit="fallecidosManager.prepareMovementConfirmation(event)">
+                <div class="modal-body fform-modal-body">
                     <!-- Vista previa en vivo de Origen -> Destino -->
                     <div id="mov-preview-box"></div>
 
@@ -1125,12 +1198,12 @@
 
     <!-- SDK Oficial de Supabase v2 (sin claves privilegiadas, sin Google Sheets ni GViz) -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-    <script src="js/supabaseConfig.js?v=4.3"></script>
-    <script src="js/supabaseClient.js?v=4.3"></script>
-    <script src="js/storageService.js?v=4.3"></script>
-    <script src="js/auth.js?v=4.3"></script>
-    <script src="js/padronManager.js?v=4.3"></script>
-    <script src="js/fallecidosManager.js?v=4.3"></script>
-    <script src="js/app.js?v=4.3"></script>
+    <script src="js/supabaseConfig.js?v=4.3.1"></script>
+    <script src="js/supabaseClient.js?v=4.3.1"></script>
+    <script src="js/storageService.js?v=4.3.1"></script>
+    <script src="js/auth.js?v=4.3.1"></script>
+    <script src="js/padronManager.js?v=4.3.1"></script>
+    <script src="js/fallecidosManager.js?v=4.3.1"></script>
+    <script src="js/app.js?v=4.3.1"></script>
 </body>
 </html>

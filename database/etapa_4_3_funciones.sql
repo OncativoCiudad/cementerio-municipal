@@ -203,9 +203,9 @@ BEGIN
           AND (
               v_sit IS NULL
               OR (v_sit = 'alojado' AND b.alojado_actualmente = TRUE)
-              OR (v_sit = 'historico' AND b.alojado_actualmente = FALSE)
+              OR (v_sit = 'historico' AND b.alojado_actualmente = FALSE AND b.ocupacion_id IS NOT NULL)
               OR (v_sit = 'con_movimientos' AND b.movimientos_count > 0)
-              OR (v_sit = 'sin_unidad' AND b.unidad_id IS NULL)
+              OR (v_sit = 'sin_unidad' AND b.unidad_id IS NULL AND b.ocupacion_id IS NULL)
           )
           AND (COALESCE(p_solo_revision, FALSE) = FALSE OR b.requiere_revision = TRUE)
           AND (
@@ -804,6 +804,32 @@ BEGIN
         RAISE EXCEPTION 'La fecha de fallecimiento no puede ser anterior a la fecha de nacimiento.' USING ERRCODE = '22023';
     END IF;
 
+    -- Regla obligatoria de unidad destino vs registro excepcional sin ubicación asignada
+    IF p_unidad_destino_id IS NULL THEN
+        IF p_tipo_ingreso IS NOT NULL THEN
+            RAISE EXCEPTION 'Para registrar una inhumación inicial o un ingreso desde otro cementerio debe seleccionar una unidad funeraria de destino.'
+                USING ERRCODE = '22023';
+        END IF;
+        IF NULLIF(btrim(COALESCE(p_motivo_ingreso, '')), '') IS NULL THEN
+            RAISE EXCEPTION 'El registro excepcional sin ubicación asignada requiere indicar un motivo administrativo obligatorio.'
+                USING ERRCODE = '22023';
+        END IF;
+    ELSE
+        IF p_tipo_ingreso IS NULL OR p_tipo_ingreso NOT IN ('ingreso_inicial', 'ingreso_externo') THEN
+            RAISE EXCEPTION 'El tipo de ingreso inicial con unidad destino debe ser ingreso_inicial o ingreso_externo.'
+                USING ERRCODE = '22023';
+        END IF;
+        IF p_tipo_ingreso = 'ingreso_externo' AND NULLIF(btrim(COALESCE(p_procedencia_externa, '')), '') IS NULL THEN
+            RAISE EXCEPTION 'Para registrar un ingreso proveniente de otro cementerio debe indicar la procedencia externa.'
+                USING ERRCODE = '22023';
+        END IF;
+        IF p_fecha_defuncion IS NOT NULL AND p_fecha_inhumacion IS NOT NULL AND p_fecha_inhumacion < p_fecha_defuncion THEN
+            RAISE EXCEPTION 'La fecha de inhumación/ingreso (%) no puede ser anterior a la fecha de fallecimiento (%).',
+                p_fecha_inhumacion, p_fecha_defuncion
+                USING ERRCODE = '22023';
+        END IF;
+    END IF;
+
     IF v_dni IS NOT NULL AND EXISTS (
         SELECT 1 FROM public.fallecidos f WHERE btrim(f.dni) = v_dni
     ) THEN
@@ -826,17 +852,21 @@ BEGIN
         p_fecha_defuncion,
         NULLIF(btrim(COALESCE(p_acta_folio, '')), ''),
         COALESCE(p_tipo_restos, 'desconocido'),
-        NULLIF(btrim(COALESCE(p_observaciones, '')), '')
+        CASE
+            WHEN p_unidad_destino_id IS NULL THEN
+                trim(both E' \n' FROM concat_ws(
+                    E'\n',
+                    NULLIF(btrim(COALESCE(p_observaciones, '')), ''),
+                    '[Registro excepcional sin ubicación asignada — Motivo: ' || btrim(p_motivo_ingreso) || ']'
+                ))
+            ELSE
+                NULLIF(btrim(COALESCE(p_observaciones, '')), '')
+        END
     )
     RETURNING id INTO v_fallecido_id;
 
     -- Si se indicó unidad destino, registrar inhumación / ingreso en la misma transacción ACID
     IF p_unidad_destino_id IS NOT NULL THEN
-        IF p_tipo_ingreso NOT IN ('ingreso_inicial', 'ingreso_externo') THEN
-            RAISE EXCEPTION 'El tipo de ingreso inicial debe ser ingreso_inicial o ingreso_externo.'
-                USING ERRCODE = '22023';
-        END IF;
-
         v_fecha_mov := COALESCE(p_fecha_inhumacion::timestamptz, now());
         v_motivo := COALESCE(
             NULLIF(btrim(COALESCE(p_motivo_ingreso, '')), ''),

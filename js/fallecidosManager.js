@@ -45,6 +45,7 @@ class FallecidosManager {
         this._listReqSeq = 0;
         this._detailReqSeq = 0;
         this._dupReqSeq = 0;
+        this._unitPickSeq = 0;
         this._searchTimer = null;
         this._dupTimer = null;
         this._formUnitTimer = null;
@@ -54,6 +55,7 @@ class FallecidosManager {
         // Estado de modales de alta/edición/movimiento/rectificación
         this._editingFallecidoId = null;
         this._formSelectedUnit = null;
+        this._formIdempotencyKey = null;
         this._movContext = null; // { fallecido, ocupacionActiva, unidadOrigen }
         this._movSelectedDestUnit = null;
         this._movPendingConfirm = null; // { payload, idempotencyKey }
@@ -97,9 +99,11 @@ class FallecidosManager {
         this._listReqSeq++;
         this._detailReqSeq++;
         this._dupReqSeq++;
+        this._unitPickSeq++;
         this._isSubmitting = false;
         this._editingFallecidoId = null;
         this._formSelectedUnit = null;
+        this._formIdempotencyKey = null;
         this._movContext = null;
         this._movSelectedDestUnit = null;
         this._movPendingConfirm = null;
@@ -180,7 +184,7 @@ class FallecidosManager {
                 alojado: 'Alojados actualmente',
                 historico: 'Históricos / Egresados',
                 con_movimientos: 'Con movimientos registrados',
-                sin_unidad: 'Sin unidad asociada'
+                sin_unidad: 'Sin ubicación asignada (excepcional)'
             };
             list.push({ key: 'situacion', label: `Situación: ${sitMap[this.state.situacion] || this.state.situacion}` });
         }
@@ -334,16 +338,35 @@ class FallecidosManager {
             tipoIngEl.addEventListener('change', () => this._updateCreateIngresoVisibility());
         }
 
-        // Buscador de unidad para inhumación inicial en modal de alta
+        // Buscador multi-criterio de unidad para inhumación/ingreso en modal de alta
+        const triggerFormUnitSearch = () => {
+            clearTimeout(this._formUnitTimer);
+            this._formUnitTimer = setTimeout(() => {
+                const term = document.getElementById('fform-unidad-search')?.value?.trim() || '';
+                this.searchUnitsForPicker(term, 'form');
+            }, 260);
+        };
         const fUnitSearch = document.getElementById('fform-unidad-search');
         if (fUnitSearch) {
-            fUnitSearch.addEventListener('input', () => {
-                clearTimeout(this._formUnitTimer);
-                this._formUnitTimer = setTimeout(() => {
+            fUnitSearch.addEventListener('input', triggerFormUnitSearch);
+            fUnitSearch.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    clearTimeout(this._formUnitTimer);
                     this.searchUnitsForPicker(fUnitSearch.value.trim(), 'form');
-                }, 320);
+                }
             });
         }
+        ['fform-unidad-cat', 'fform-unidad-sector', 'fform-unidad-grupo'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) {
+                el.addEventListener('change', () => {
+                    clearTimeout(this._formUnitTimer);
+                    const term = document.getElementById('fform-unidad-search')?.value?.trim() || '';
+                    this.searchUnitsForPicker(term, 'form');
+                });
+            }
+        });
 
         // Buscador de unidad destino en modal de movimiento
         const mUnitSearch = document.getElementById('mov-destino-search');
@@ -415,23 +438,42 @@ class FallecidosManager {
     }
 
     _populateCatalogSelects() {
+        const sectorOptsHtml = '<option value="">Todos los sectores</option>' +
+            this.sectores.map((s) => {
+                const suffix = s.tipo_sector === 'historico' ? ' (Solo Relevamiento Histórico)' : '';
+                return `<option value="${this.esc(s.codigo)}">${this.esc(s.nombre)}${suffix}</option>`;
+            }).join('');
+
         const secEl = document.getElementById('fallecidos-filter-sector');
         if (secEl) {
             const prev = this.state.sectorCodigo || secEl.value || '';
-            secEl.innerHTML = '<option value="">Todos los sectores</option>' +
-                this.sectores.map((s) => {
-                    const suffix = s.tipo_sector === 'historico' ? ' (Solo Relevamiento Histórico)' : '';
-                    return `<option value="${this.esc(s.codigo)}">${this.esc(s.nombre)}${suffix}</option>`;
-                }).join('');
+            secEl.innerHTML = sectorOptsHtml;
             if (prev && this.sectores.some((s) => s.codigo === prev)) secEl.value = prev;
         }
+
+        const fSecEl = document.getElementById('fform-unidad-sector');
+        if (fSecEl) {
+            const prev = fSecEl.value || '';
+            fSecEl.innerHTML = sectorOptsHtml;
+            if (prev && this.sectores.some((s) => s.codigo === prev)) fSecEl.value = prev;
+        }
+
+        const grupoOptsHtml = '<option value="">Todos los grupos (G-01..G-30)</option>' +
+            this.grupos.map((g) => `<option value="${this.esc(g.codigo)}">${this.esc(g.codigo)} — ${this.esc(g.nombre)}</option>`).join('');
 
         const grpEl = document.getElementById('fallecidos-filter-grupo');
         if (grpEl) {
             const prev = this.state.grupoCodigo || grpEl.value || '';
-            grpEl.innerHTML = '<option value="">Todos los grupos (G-01..G-30)</option>' +
-                this.grupos.map((g) => `<option value="${this.esc(g.codigo)}">${this.esc(g.codigo)} — ${this.esc(g.nombre)}</option>`).join('');
+            grpEl.innerHTML = grupoOptsHtml;
             if (prev && this.grupos.some((g) => g.codigo === prev)) grpEl.value = prev;
+        }
+
+        const fGrpEl = document.getElementById('fform-unidad-grupo');
+        if (fGrpEl) {
+            const prev = fGrpEl.value || '';
+            fGrpEl.innerHTML = '<option value="">Todos los grupos</option>' +
+                this.grupos.map((g) => `<option value="${this.esc(g.codigo)}">${this.esc(g.codigo)} — ${this.esc(g.nombre)}</option>`).join('');
+            if (prev && this.grupos.some((g) => g.codigo === prev)) fGrpEl.value = prev;
         }
     }
 
@@ -634,9 +676,9 @@ class FallecidosManager {
 
             const sitBadge = f.alojado_actualmente
                 ? '<span class="tag-status green">Alojado actualmente</span>'
-                : (f.unidad_id
+                : (f.ocupacion_id
                     ? '<span class="tag-status gray">Histórico / Egresado</span>'
-                    : '<span class="tag-status yellow">Sin ubicación activa</span>');
+                    : '<span class="tag-status yellow">Sin ubicación asignada</span>');
 
             const movBadge = f.movimientos_count > 0
                 ? `<div class="padron-cell-sub"><i class="fa-solid fa-right-left"></i> ${f.movimientos_count} ${f.movimientos_count === 1 ? 'movimiento' : 'movimientos'}</div>`
@@ -1168,7 +1210,7 @@ class FallecidosManager {
                         <div><span>Fecha de inhumación:</span> ${this.esc(fechaInhumDisplay)}</div>
                         <div><span>Acta / Folio:</span> ${this.esc(f.acta_folio || 'No registrado')}</div>
                         <div><span>Tipo de restos:</span> <strong>${this.esc(this._formatTipoRestos(f.tipo_restos))}</strong></div>
-                        <div><span>Situación actual:</span> ${ocupActiva ? '<span class="tag-status green">Alojado actualmente</span>' : '<span class="tag-status gray">Histórico / Sin ocupación activa</span>'}</div>
+                        <div><span>Situación actual:</span> ${ocupActiva ? '<span class="tag-status green">Alojado actualmente</span>' : (ocupHistoricas.length > 0 ? '<span class="tag-status gray">Histórico / Egresado</span>' : '<span class="tag-status yellow">Sin ubicación asignada (excepcional)</span>')}</div>
                         ${f.texto_original_celda ? `<div style="grid-column:1/-1;"><span>Texto original en planilla:</span> <code>${this.esc(f.texto_original_celda)}</code></div>` : ''}
                         ${f.observaciones ? `<div style="grid-column:1/-1;"><span>Observaciones:</span> ${this.esc(f.observaciones)}</div>` : ''}
                         <div style="grid-column:1/-1; font-size:0.78rem; color:var(--text-muted);">
@@ -1209,7 +1251,7 @@ class FallecidosManager {
     }
 
     /* ======================================================================
-       ALTA Y EDICIÓN DE FALLECIDOS (CON BÚSQUEDA DE POSIBLES COINCIDENCIAS)
+       ALTA Y EDICIÓN DE FALLECIDOS (3 BLOQUES, COINCIDENCIAS Y UNIDAD DESTINO)
        ====================================================================== */
     openCreateFallecidoModal(preselectedUnitId = null) {
         if (!this.canWrite()) {
@@ -1219,32 +1261,68 @@ class FallecidosManager {
         this.bindEvents();
         this._editingFallecidoId = null;
         this._formSelectedUnit = null;
+        this._formIdempotencyKey = this._generateIdempotencyKey('alta');
+
+        if (!this.catalogsLoaded) {
+            this.loadCatalogs();
+        } else {
+            this._populateCatalogSelects();
+        }
 
         const title = document.getElementById('fallecido-form-title');
-        if (title) title.innerHTML = '<i class="fa-solid fa-user-plus"></i> Nuevo Fallecido';
+        if (title) {
+            title.innerHTML = preselectedUnitId
+                ? '<i class="fa-solid fa-user-plus"></i> Inhumar / Ingresar Fallecido en Unidad'
+                : '<i class="fa-solid fa-user-plus"></i> Nuevo Fallecido';
+        }
 
         const form = document.getElementById('form-fallecido');
         if (form) form.reset();
 
+        // Garantizar que el tipo de ingreso por defecto sea siempre 'ingreso_inicial' (nunca 'sin_ubicacion')
+        const tipoIngEl = document.getElementById('fform-tipo-ingreso');
+        if (tipoIngEl) tipoIngEl.value = 'ingreso_inicial';
+
         const dupBox = document.getElementById('fform-coincidencias-box');
         if (dupBox) { dupBox.classList.add('hidden'); dupBox.innerHTML = ''; }
 
-        const ingSection = document.getElementById('fform-inhumacion-section');
-        if (ingSection) ingSection.style.display = '';
+        const stepsNav = document.getElementById('fform-steps-nav');
+        if (stepsNav) stepsNav.style.display = '';
+        const blockIng = document.getElementById('fform-block-ingreso');
+        if (blockIng) blockIng.style.display = '';
+        const blockUnit = document.getElementById('fform-block-unidad');
+        if (blockUnit) {
+            blockUnit.style.display = '';
+            blockUnit.classList.remove('fform-block-highlight');
+        }
 
         const unitBox = document.getElementById('fform-selected-unit-box');
         if (unitBox) unitBox.innerHTML = '';
         const unitList = document.getElementById('fform-unit-results');
         if (unitList) unitList.innerHTML = '';
+        const pickerCtrl = document.getElementById('fform-unit-picker-controls');
+        if (pickerCtrl) pickerCtrl.style.display = '';
+
+        ['fform-unidad-search', 'fform-unidad-cat', 'fform-unidad-sector', 'fform-unidad-grupo'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+
+        const hint = document.getElementById('fform-unit-search-hint');
+        if (hint) hint.textContent = 'Escribí un número o seleccioná categoría/sector/grupo para listar unidades.';
 
         const fechaInh = document.getElementById('fform-fecha-inhumacion');
         if (fechaInh) fechaInh.value = new Date().toISOString().slice(0, 10);
 
         this._updateCreateIngresoVisibility();
+        this._updateCreateUnitStatusUI();
         window.ui?.openModal('modal-fallecido-form');
 
+        const scrollBody = document.getElementById('fform-scroll-body');
+        if (scrollBody) scrollBody.scrollTop = 0;
+
         if (preselectedUnitId) {
-            this.selectUnitForPicker(preselectedUnitId, 'form');
+            this.selectUnitForPicker(preselectedUnitId, 'form', true);
         }
     }
 
@@ -1281,8 +1359,20 @@ class FallecidosManager {
 
             const dupBox = document.getElementById('fform-coincidencias-box');
             if (dupBox) { dupBox.classList.add('hidden'); dupBox.innerHTML = ''; }
-            const ingSection = document.getElementById('fform-inhumacion-section');
-            if (ingSection) ingSection.style.display = 'none';
+
+            // En edición de datos personales no se muestran los bloques de alta/ingreso inicial
+            const stepsNav = document.getElementById('fform-steps-nav');
+            if (stepsNav) stepsNav.style.display = 'none';
+            const blockIng = document.getElementById('fform-block-ingreso');
+            if (blockIng) blockIng.style.display = 'none';
+            const blockUnit = document.getElementById('fform-block-unidad');
+            if (blockUnit) blockUnit.style.display = 'none';
+
+            const submitBtn = document.getElementById('fform-submit-btn');
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Guardar Cambios';
+            }
 
             window.ui?.openModal('modal-fallecido-form');
         } catch (err) {
@@ -1292,10 +1382,94 @@ class FallecidosManager {
     }
 
     _updateCreateIngresoVisibility() {
+        if (this._editingFallecidoId) return;
         const tipo = document.getElementById('fform-tipo-ingreso')?.value || 'ingreso_inicial';
+        const isExceptional = tipo === 'sin_ubicacion';
+        const isExternal = tipo === 'ingreso_externo';
+
         const procWrap = document.getElementById('fform-procedencia-wrap');
-        if (procWrap) {
-            procWrap.style.display = tipo === 'ingreso_externo' ? '' : 'none';
+        if (procWrap) procWrap.style.display = isExternal ? '' : 'none';
+        const procInput = document.getElementById('fform-procedencia-externa');
+        if (procInput) procInput.required = isExternal;
+
+        const fechaWrap = document.getElementById('fform-fecha-inh-wrap');
+        if (fechaWrap) fechaWrap.style.display = isExceptional ? 'none' : '';
+        const fechaInput = document.getElementById('fform-fecha-inhumacion');
+        if (fechaInput) fechaInput.required = !isExceptional;
+
+        const excAlert = document.getElementById('fform-sin-ubicacion-alert');
+        if (excAlert) excAlert.classList.toggle('hidden', !isExceptional);
+
+        const motivoLabel = document.getElementById('fform-motivo-label');
+        const motivoInput = document.getElementById('fform-motivo-ingreso');
+        if (motivoLabel) {
+            motivoLabel.textContent = isExceptional
+                ? 'Motivo administrativo excepcional (obligatorio) *:'
+                : 'Motivo / Referencia del ingreso (opcional):';
+        }
+        if (motivoInput) {
+            motivoInput.required = isExceptional;
+            motivoInput.placeholder = isExceptional
+                ? 'Indicá el motivo excepcional por el cual aún no se asigna unidad funeraria...'
+                : (isExternal ? 'Por defecto: Ingreso de restos desde otro cementerio' : 'Por defecto: Inhumación inicial');
+        }
+
+        const blockUnit = document.getElementById('fform-block-unidad');
+        if (blockUnit) {
+            blockUnit.style.display = isExceptional ? 'none' : '';
+            if (isExceptional) blockUnit.classList.remove('fform-block-highlight');
+        }
+
+        this._updateCreateUnitStatusUI();
+    }
+
+    _updateCreateUnitStatusUI() {
+        if (this._editingFallecidoId) return;
+        const tipo = document.getElementById('fform-tipo-ingreso')?.value || 'ingreso_inicial';
+        const isExceptional = tipo === 'sin_ubicacion';
+        const unit = this._formSelectedUnit;
+
+        const badgeBlock = document.getElementById('fform-unit-status-badge');
+        const badgeStep = document.getElementById('fform-step-unit-badge');
+        const submitBtn = document.getElementById('fform-submit-btn');
+
+        const setBadges = (text, cls) => {
+            if (badgeBlock) { badgeBlock.className = `tag-status ${cls}`; badgeBlock.textContent = text; }
+            if (badgeStep) { badgeStep.className = `tag-status ${cls}`; badgeStep.textContent = text; }
+        };
+
+        if (isExceptional) {
+            setBadges('Omitida (excepcional)', 'yellow');
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Guardar Registro Excepcional sin Ubicación';
+            }
+            return;
+        }
+
+        if (!unit) {
+            setBadges('Obligatoria', 'red');
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = tipo === 'ingreso_externo'
+                    ? '<i class="fa-solid fa-floppy-disk"></i> Guardar Fallecido e Ingresar'
+                    : '<i class="fa-solid fa-floppy-disk"></i> Guardar Fallecido e Inhumar';
+            }
+        } else if (unit.bloqueada_por_capacidad) {
+            setBadges('Capacidad completa', 'red');
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<i class="fa-solid fa-ban"></i> Unidad con capacidad completa';
+            }
+        } else {
+            const label = unit._preselected ? 'Preseleccionada' : 'Seleccionada';
+            setBadges(label, unit.advertencia_capacidad ? 'yellow' : 'green');
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = tipo === 'ingreso_externo'
+                    ? '<i class="fa-solid fa-floppy-disk"></i> Guardar Fallecido e Ingresar'
+                    : '<i class="fa-solid fa-floppy-disk"></i> Guardar Fallecido e Inhumar';
+            }
         }
     }
 
@@ -1362,6 +1536,7 @@ class FallecidosManager {
         const nombre = getVal('fform-nombre');
         if (!nombre) {
             window.ui?.showNotification('El nombre y apellido del fallecido es obligatorio.', 'error');
+            document.getElementById('fform-nombre')?.focus();
             return;
         }
         const fechaNac = getVal('fform-fecha-nac') || null;
@@ -1369,6 +1544,58 @@ class FallecidosManager {
         if (fechaNac && fechaDef && fechaDef < fechaNac) {
             window.ui?.showNotification('La fecha de fallecimiento no puede ser anterior a la fecha de nacimiento.', 'error');
             return;
+        }
+
+        // Validaciones previas del modo Alta (antes de bloquear el botón)
+        let tipoIngreso = null;
+        let destUnit = null;
+        let procedencia = null;
+        let fechaInh = null;
+        let motivo = null;
+
+        if (!this._editingFallecidoId) {
+            tipoIngreso = getVal('fform-tipo-ingreso') || 'ingreso_inicial';
+            motivo = getVal('fform-motivo-ingreso') || null;
+
+            if (tipoIngreso === 'sin_ubicacion') {
+                if (!motivo) {
+                    window.ui?.showNotification('Indicá obligatoriamente el motivo administrativo para el registro excepcional sin ubicación asignada.', 'error');
+                    document.getElementById('fform-motivo-ingreso')?.focus();
+                    return;
+                }
+            } else {
+                destUnit = this._formSelectedUnit;
+                if (!destUnit || !destUnit.unidad_id) {
+                    const blockUnit = document.getElementById('fform-block-unidad');
+                    if (blockUnit) {
+                        blockUnit.classList.add('fform-block-highlight');
+                        blockUnit.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                    document.getElementById('fform-unidad-search')?.focus();
+                    window.ui?.showNotification('Debés seleccionar una unidad funeraria de destino en el Bloque 3 para registrar la inhumación o el ingreso.', 'error');
+                    return;
+                }
+                if (destUnit.bloqueada_por_capacidad) {
+                    window.ui?.showNotification(destUnit.advertencia_capacidad || 'La unidad seleccionada excede su capacidad física verificada.', 'error');
+                    return;
+                }
+                fechaInh = getVal('fform-fecha-inhumacion') || null;
+                if (!fechaInh) {
+                    window.ui?.showNotification('Indicá la fecha de inhumación o ingreso.', 'error');
+                    document.getElementById('fform-fecha-inhumacion')?.focus();
+                    return;
+                }
+                if (fechaDef && fechaInh < fechaDef) {
+                    window.ui?.showNotification('La fecha de inhumación/ingreso no puede ser anterior a la fecha de fallecimiento.', 'error');
+                    return;
+                }
+                procedencia = getVal('fform-procedencia-externa') || null;
+                if (tipoIngreso === 'ingreso_externo' && !procedencia) {
+                    window.ui?.showNotification('Indicá la procedencia externa (cementerio de origen) para el ingreso desde otro cementerio.', 'error');
+                    document.getElementById('fform-procedencia-externa')?.focus();
+                    return;
+                }
+            }
         }
 
         const submitBtn = document.getElementById('fform-submit-btn');
@@ -1396,17 +1623,8 @@ class FallecidosManager {
                 );
                 window.ui?.showNotification('Datos del fallecido actualizados correctamente (operación auditada).', 'success');
             } else {
-                const destUnit = this._formSelectedUnit;
-                if (destUnit && destUnit.bloqueada_por_capacidad) {
-                    window.ui?.showNotification(destUnit.advertencia_capacidad || 'La unidad seleccionada tiene capacidad verificada completa.', 'error');
-                    return;
-                }
-                const tipoIngreso = getVal('fform-tipo-ingreso') || 'ingreso_inicial';
-                const procedencia = getVal('fform-procedencia-externa') || null;
-                if (destUnit && tipoIngreso === 'ingreso_externo' && !procedencia) {
-                    window.ui?.showNotification('Indicá la procedencia externa (cementerio de origen) para el ingreso desde otro cementerio.', 'error');
-                    return;
-                }
+                const isExceptional = tipoIngreso === 'sin_ubicacion';
+                const idemKey = this._formIdempotencyKey || this._generateIdempotencyKey('alta');
 
                 const rpcRes = await window.supabaseGateway.execute(
                     (client) => client.rpc('crear_fallecido_con_inhumacion', {
@@ -1417,23 +1635,25 @@ class FallecidosManager {
                         p_acta_folio: getVal('fform-acta') || null,
                         p_tipo_restos: getVal('fform-tipo-restos') || 'desconocido',
                         p_observaciones: getVal('fform-observaciones') || null,
-                        p_unidad_destino_id: destUnit ? destUnit.unidad_id : null,
-                        p_tipo_ingreso: tipoIngreso,
-                        p_fecha_inhumacion: getVal('fform-fecha-inhumacion') || null,
-                        p_procedencia_externa: procedencia,
+                        p_unidad_destino_id: isExceptional ? null : destUnit.unidad_id,
+                        p_tipo_ingreso: isExceptional ? null : tipoIngreso,
+                        p_fecha_inhumacion: isExceptional ? null : fechaInh,
+                        p_procedencia_externa: isExceptional ? null : procedencia,
                         p_ordenanza_autorizacion: getVal('fform-ordenanza') || null,
-                        p_motivo_ingreso: getVal('fform-motivo-ingreso') || null,
-                        p_idempotency_key: this._generateIdempotencyKey('alta')
+                        p_motivo_ingreso: motivo,
+                        p_idempotency_key: idemKey
                     }),
                     { requireAuth: true }
                 );
                 const info = Array.isArray(rpcRes.data) ? rpcRes.data[0] : rpcRes.data;
                 savedFallecidoId = info?.fallecido_id || null;
-                affectedUnitId = destUnit?.unidad_id || null;
+                affectedUnitId = isExceptional ? null : (destUnit?.unidad_id || null);
 
-                let msg = destUnit
-                    ? 'Fallecido e inhumación inicial registrados atómicamente en PostgreSQL.'
-                    : 'Fallecido registrado correctamente (sin ocupación inicial).';
+                const msg = isExceptional
+                    ? 'Registro excepcional de fallecido guardado sin ubicación asignada (pendiente de asignación).'
+                    : (tipoIngreso === 'ingreso_externo'
+                        ? 'Fallecido e ingreso desde otro cementerio registrados atómicamente en PostgreSQL.'
+                        : 'Fallecido e inhumación inicial registrados atómicamente en PostgreSQL.');
                 if (info?.advertencia_capacidad) {
                     window.ui?.showNotification(`Aviso de capacidad: ${info.advertencia_capacidad}`, 'warning');
                 }
@@ -1447,42 +1667,107 @@ class FallecidosManager {
             window.ui?.showNotification(norm.message, 'error');
         } finally {
             this._isSubmitting = false;
-            if (submitBtn) submitBtn.disabled = false;
+            if (submitBtn) {
+                if (!this._editingFallecidoId) {
+                    this._updateCreateUnitStatusUI();
+                } else {
+                    submitBtn.disabled = false;
+                }
+            }
         }
     }
 
     /* ======================================================================
-       SELECTOR DE UNIDAD FUNERARIA CON PREVIEW DE CAPACIDAD REAL
+       SELECTOR DE UNIDAD FUNERARIA MULTI-CRITERIO CON TITULARES Y CAPACIDAD
        ====================================================================== */
+    _formatUnitLocationDetail(u) {
+        if (!u) return 'Sin ubicación detallada';
+        const parts = [];
+        if (u.sector_nombre || u.sector?.nombre) parts.push(u.sector_nombre || u.sector.nombre);
+        if (u.grupo_codigo || u.grupo?.codigo) parts.push(u.grupo_codigo || u.grupo.codigo);
+        if (u.zona_original) parts.push(`Zona ${u.zona_original}`);
+        if (u.calle_original) parts.push(`Calle ${u.calle_original}`);
+        if (u.fila_original) parts.push(`Fila ${u.fila_original}`);
+        if (u.nivel_planta) parts.push(u.nivel_planta);
+        return parts.join(' · ') || 'Sin ubicación detallada';
+    }
+
     async searchUnitsForPicker(term, target) {
         const listEl = document.getElementById(target === 'form' ? 'fform-unit-results' : 'mov-destino-results');
+        const hintEl = target === 'form' ? document.getElementById('fform-unit-search-hint') : null;
         if (!listEl) return;
+
         const clean = window.supabaseGateway.sanitizeFilterValue(term);
-        if (!clean) {
+        const cat = target === 'form' ? (document.getElementById('fform-unidad-cat')?.value || '') : '';
+        const sec = target === 'form' ? (document.getElementById('fform-unidad-sector')?.value || '') : '';
+        const grp = target === 'form' ? (document.getElementById('fform-unidad-grupo')?.value || '') : '';
+
+        if (!clean && !cat && !sec && !grp) {
             listEl.innerHTML = '';
+            if (hintEl) hintEl.textContent = 'Escribí un número o seleccioná categoría/sector/grupo para listar unidades.';
             return;
         }
+
+        const pickSeq = ++this._unitPickSeq || (this._unitPickSeq = 1);
+        listEl.innerHTML = '<div class="text-sm text-muted" style="padding:0.45rem;"><i class="fa-solid fa-spinner fa-spin"></i> Buscando unidades en PostgreSQL...</div>';
+
         try {
+            const limit = target === 'form' ? 12 : 8;
             const res = await window.supabaseGateway.execute(
                 (client) => client.rpc('buscar_unidades_unaccent', {
-                    p_termino: clean,
-                    p_categoria: null,
-                    p_sector_codigo: null,
-                    p_grupo_codigo: null,
+                    p_termino: clean || null,
+                    p_categoria: cat || null,
+                    p_sector_codigo: sec || null,
+                    p_grupo_codigo: grp || null,
                     p_estado_vencimiento: null,
                     p_solo_revision: false,
                     p_order_by: 'numero_original',
                     p_ascending: true,
-                    p_limit: 8,
+                    p_limit: limit,
                     p_offset: 0
                 }),
-                { dedupeKey: `upick:${target}:${clean}`, requireAuth: true }
+                { dedupeKey: `upick:${target}:${clean}:${cat}:${sec}:${grp}`, requireAuth: true }
             );
+            if (pickSeq !== this._unitPickSeq) return;
             const rows = res.data || [];
+            const totalFound = rows.length ? Number(rows[0].total_count || rows.length) : 0;
+
+            if (hintEl) {
+                hintEl.textContent = totalFound > rows.length
+                    ? `Mostrando las primeras ${rows.length} de ${totalFound.toLocaleString('es-AR')} unidades coincidentes. Refiná por categoría, sector o grupo para precisar.`
+                    : `${totalFound.toLocaleString('es-AR')} ${totalFound === 1 ? 'unidad coincidente' : 'unidades coincidentes'}.`;
+            }
+
             if (!rows.length) {
-                listEl.innerHTML = '<div class="text-sm text-muted" style="padding:0.4rem;">Sin unidades coincidentes.</div>';
+                listEl.innerHTML = '<div class="text-sm text-muted" style="padding:0.45rem;">No se encontraron unidades con los criterios indicados.</div>';
                 return;
             }
+
+            // Cargar titulares vigentes en 1 consulta por lote para evitar confusiones entre números repetidos
+            const unitIds = rows.map((u) => u.unidad_id).filter(Boolean);
+            const titularesByUnit = new Map();
+            if (unitIds.length) {
+                try {
+                    const titRes = await window.supabaseGateway.execute(
+                        (client) => client
+                            .from('unidad_titulares')
+                            .select('unidad_id, rol_titularidad, titular:titulares(nombre_completo)')
+                            .in('unidad_id', unitIds)
+                            .eq('es_vigente', true),
+                        { dedupeKey: `upick_tit:${unitIds.join(',')}`, requireAuth: true }
+                    );
+                    (titRes.data || []).forEach((r) => {
+                        const nom = r.titular?.nombre_completo;
+                        if (!nom) return;
+                        if (!titularesByUnit.has(r.unidad_id)) titularesByUnit.set(r.unidad_id, []);
+                        titularesByUnit.get(r.unidad_id).push(nom);
+                    });
+                } catch (_) {
+                    // Continuar aunque no se puedan cargar los titulares
+                }
+            }
+            if (pickSeq !== this._unitPickSeq) return;
+
             const excludeId = target === 'mov' && this._movContext?.unidadOrigen?.id
                 ? this._movContext.unidadOrigen.id
                 : null;
@@ -1490,55 +1775,150 @@ class FallecidosManager {
 
             listEl.innerHTML = rows.map((u) => {
                 const isSameOrigin = excludeId && u.unidad_id === excludeId && movTipo === 'traslado_interno';
-                const capInfo = u.capacidad_fisica !== null && u.capacidad_fisica !== undefined
-                    ? `${u.fallecidos_activos ?? 0}/${u.capacidad_fisica}${u.capacidad_verificada ? '' : ' (sin verif.)'}`
-                    : `${u.fallecidos_activos ?? 0} alojados · Cap. desconocida`;
-                return `<button type="button" class="titular-pick-item" ${isSameOrigin ? 'disabled style="opacity:0.5; cursor:not-allowed;"' : ''} onclick="fallecidosManager.selectUnitForPicker('${this.esc(u.unidad_id)}', '${this.esc(target)}')">
-                    <strong>${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(u.numero_original || 'S/N')} ${isSameOrigin ? '(unidad origen actual)' : ''}</strong>
-                    <span class="padron-cell-sub">${this.esc(u.sector_nombre || 'Sin sector')}${u.grupo_codigo ? ` · ${this.esc(u.grupo_codigo)}` : ''} · ${this.esc(capInfo)}</span>
+                const activos = u.fallecidos_activos ?? 0;
+                const cap = u.capacidad_fisica;
+                const verif = Boolean(u.capacidad_verificada);
+                const isFullVerified = cap !== null && cap !== undefined && verif && activos >= cap;
+                const disabled = isSameOrigin || isFullVerified;
+
+                const ubicStr = this._formatUnitLocationDetail(u);
+                const tits = titularesByUnit.get(u.unidad_id) || [];
+                const titStr = tits.length ? tits.join(', ') : 'Sin titular vigente registrado';
+
+                let capBadge = '';
+                if (isFullVerified) {
+                    capBadge = `<span class="tag-status red" style="font-size:0.7rem;">Completa (${activos}/${cap} verificada)</span>`;
+                } else if (cap !== null && cap !== undefined) {
+                    capBadge = `<span class="tag-status ${verif ? 'green' : 'yellow'}" style="font-size:0.7rem;">${activos}/${cap} ${verif ? '(verificada)' : '(sin verificar)'}</span>`;
+                } else {
+                    capBadge = `<span class="tag-status yellow" style="font-size:0.7rem;">${activos} alojados · Cap. desconocida</span>`;
+                }
+
+                return `<button type="button" class="unit-pick-item" ${disabled ? 'disabled' : ''} onclick="fallecidosManager.selectUnitForPicker('${this.esc(u.unidad_id)}', '${this.esc(target)}', false)">
+                    <div style="display:flex; justify-content:space-between; align-items:center; width:100%; gap:0.5rem; flex-wrap:wrap;">
+                        <span>
+                            <strong>${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(u.numero_original || 'S/N')}</strong>
+                            ${u.codigo_interno ? `<code style="margin-left:5px; font-size:0.76rem;">${this.esc(u.codigo_interno)}</code>` : ''}
+                            ${isSameOrigin ? '<span class="tag-status gray" style="margin-left:4px;">Unidad origen actual</span>' : ''}
+                        </span>
+                        ${capBadge}
+                    </div>
+                    <div class="padron-cell-sub"><i class="fa-solid fa-location-dot"></i> ${this.esc(ubicStr)}</div>
+                    <div class="padron-cell-sub"><i class="fa-solid fa-user-tie"></i> Titular(es): ${this.esc(titStr)}</div>
                 </button>`;
             }).join('');
-        } catch (_) {
-            listEl.innerHTML = '';
+        } catch (err) {
+            if (pickSeq !== this._unitPickSeq) return;
+            const norm = window.supabaseGateway.normalizeError(err);
+            listEl.innerHTML = `<div class="text-sm" style="color:#f87171; padding:0.45rem;">Error al buscar unidades: ${this.esc(norm.message)}</div>`;
         }
     }
 
-    async selectUnitForPicker(unidadId, target) {
+    async selectUnitForPicker(unidadId, target, isPreselected = false) {
         const listEl = document.getElementById(target === 'form' ? 'fform-unit-results' : 'mov-destino-results');
         const boxEl = document.getElementById(target === 'form' ? 'fform-selected-unit-box' : 'mov-selected-dest-box');
         if (listEl) listEl.innerHTML = '';
         if (boxEl) {
-            boxEl.innerHTML = '<div class="text-sm text-muted"><i class="fa-solid fa-spinner fa-spin"></i> Verificando capacidad y estado de la unidad...</div>';
+            boxEl.innerHTML = '<div class="text-sm text-muted" style="padding:0.45rem 0;"><i class="fa-solid fa-spinner fa-spin"></i> Verificando ubicación, titulares vigentes y capacidad de la unidad...</div>';
         }
         try {
-            const res = await window.supabaseGateway.execute(
-                (client) => client.rpc('obtener_capacidad_unidad_preview', { p_unidad_id: unidadId }),
-                { dedupeKey: `uprev:${unidadId}`, requireAuth: true }
-            );
-            const info = Array.isArray(res.data) ? res.data[0] : res.data;
+            const gw = window.supabaseGateway;
+            const [prevRes, detSettled, titSettled] = await Promise.allSettled([
+                gw.execute(
+                    (client) => client.rpc('obtener_capacidad_unidad_preview', { p_unidad_id: unidadId }),
+                    { dedupeKey: `uprev:${unidadId}`, requireAuth: true }
+                ),
+                gw.execute(
+                    (client) => client
+                        .from('unidades_funerarias')
+                        .select('id, zona_original, calle_original, fila_original, nivel_planta')
+                        .eq('id', unidadId)
+                        .single(),
+                    { dedupeKey: `upick_det:${unidadId}`, requireAuth: true }
+                ),
+                gw.execute(
+                    (client) => client
+                        .from('unidad_titulares')
+                        .select('id, rol_titularidad, titular:titulares(nombre_completo, telefono_principal, telefono_original)')
+                        .eq('unidad_id', unidadId)
+                        .eq('es_vigente', true),
+                    { dedupeKey: `upick_tit_one:${unidadId}`, requireAuth: true }
+                )
+            ]);
+
+            if (prevRes.status !== 'fulfilled') {
+                throw prevRes.reason;
+            }
+            const info = Array.isArray(prevRes.value?.data) ? prevRes.value.data[0] : prevRes.value?.data;
             if (!info) return;
 
+            const det = detSettled.status === 'fulfilled' ? (detSettled.value?.data || {}) : {};
+            const titulares = titSettled.status === 'fulfilled' ? (titSettled.value?.data || []) : [];
+
+            const enriched = {
+                ...info,
+                zona_original: det.zona_original || null,
+                calle_original: det.calle_original || null,
+                fila_original: det.fila_original || null,
+                nivel_planta: det.nivel_planta || null,
+                titulares,
+                _preselected: Boolean(isPreselected)
+            };
+
             if (target === 'form') {
-                this._formSelectedUnit = info;
+                this._formSelectedUnit = enriched;
+                const blockUnit = document.getElementById('fform-block-unidad');
+                if (blockUnit) blockUnit.classList.remove('fform-block-highlight');
+                const pickerCtrl = document.getElementById('fform-unit-picker-controls');
+                if (pickerCtrl) pickerCtrl.style.display = 'none';
+                this._updateCreateUnitStatusUI();
             } else {
-                this._movSelectedDestUnit = info;
+                this._movSelectedDestUnit = enriched;
                 this._resetMovementConfirm();
                 this._renderMovementPreview();
             }
 
+            const ubicStr = this._formatUnitLocationDetail(enriched);
+            const titStr = titulares.length
+                ? titulares.map((t) => {
+                    const nom = t.titular?.nombre_completo || 'Sin nombre';
+                    const tel = t.titular?.telefono_principal || t.titular?.telefono_original;
+                    return tel ? `${nom} (${tel})` : nom;
+                }).join(' · ')
+                : 'Sin titular vigente registrado';
+
             if (boxEl) {
-                const statusColor = info.bloqueada_por_capacidad
-                    ? 'rgba(239,68,68,0.12); border:1px solid #ef4444'
-                    : (info.advertencia_capacidad ? 'rgba(245,158,11,0.12); border:1px solid #f59e0b' : 'rgba(16,185,129,0.12); border:1px solid #10b981');
-                boxEl.innerHTML = `<div style="padding:0.6rem 0.75rem; background:${statusColor}; border-radius:8px; margin-top:0.45rem;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
-                        <span class="text-sm"><strong>${this.esc(this._formatCategoriaShort(info.categoria_normalizada))} N° ${this.esc(info.numero_original || 'S/N')}</strong> · ${this.esc(info.sector_nombre || 'Sin sector')}${info.grupo_codigo ? ` · ${this.esc(info.grupo_codigo)}` : ''}</span>
-                        <button type="button" class="btn btn-outline btn-sm" onclick="fallecidosManager.clearPickedUnit('${this.esc(target)}')">Quitar</button>
+                const statusStyle = enriched.bloqueada_por_capacidad
+                    ? 'background:rgba(239,68,68,0.12); border:1px solid #ef4444;'
+                    : (enriched.advertencia_capacidad ? 'background:rgba(245,158,11,0.12); border:1px solid #f59e0b;' : 'background:rgba(16,185,129,0.12); border:1px solid #10b981;');
+                const capText = enriched.capacidad_fisica !== null && enriched.capacidad_fisica !== undefined
+                    ? `${enriched.capacidad_fisica} (${enriched.capacidad_verificada ? 'verificada' : 'sin verificar'})`
+                    : 'Desconocida';
+
+                boxEl.innerHTML = `<div style="padding:0.75rem 0.9rem; ${statusStyle} border-radius:8px; margin-bottom:0.45rem;">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem; flex-wrap:wrap;">
+                        <div>
+                            <div class="text-sm" style="font-weight:700;">
+                                <i class="fa-solid fa-monument"></i>
+                                ${this.esc(this._formatCategoriaShort(enriched.categoria_normalizada))} N° ${this.esc(enriched.numero_original || 'S/N')}
+                                ${enriched.codigo_interno ? `<code style="margin-left:5px;">${this.esc(enriched.codigo_interno)}</code>` : ''}
+                                ${isPreselected && target === 'form' ? '<span class="tag-status blue" style="margin-left:6px;">Preseleccionada desde ficha</span>' : ''}
+                            </div>
+                            <div class="padron-cell-sub" style="margin-top:4px;">
+                                <i class="fa-solid fa-location-dot"></i> <strong>Ubicación:</strong> ${this.esc(ubicStr)}
+                            </div>
+                            <div class="padron-cell-sub" style="margin-top:2px;">
+                                <i class="fa-solid fa-user-tie"></i> <strong>Titular(es) vigente(s):</strong> ${this.esc(titStr)}
+                            </div>
+                            <div class="padron-cell-sub" style="margin-top:2px;">
+                                <i class="fa-solid fa-users"></i> <strong>Ocupación actual:</strong> ${enriched.fallecidos_activos} alojados · <strong>Capacidad física:</strong> ${this.esc(capText)}
+                            </div>
+                        </div>
+                        <button type="button" class="btn btn-outline btn-sm" onclick="fallecidosManager.clearPickedUnit('${this.esc(target)}')">
+                            <i class="fa-solid fa-arrows-rotate"></i> ${target === 'form' ? 'Cambiar unidad' : 'Quitar'}
+                        </button>
                     </div>
-                    <div class="padron-cell-sub" style="margin-top:4px;">
-                        Fallecidos activos: <strong>${info.fallecidos_activos}</strong> · Capacidad física: <strong>${info.capacidad_fisica !== null && info.capacidad_fisica !== undefined ? `${info.capacidad_fisica} (${info.capacidad_verificada ? 'verificada' : 'sin verificar'})` : 'Desconocida'}</strong>
-                    </div>
-                    ${info.advertencia_capacidad ? `<div class="text-sm" style="margin-top:4px; color:${info.bloqueada_por_capacidad ? '#f87171' : 'var(--warning)'};"><i class="fa-solid fa-triangle-exclamation"></i> ${this.esc(info.advertencia_capacidad)}</div>` : ''}
+                    ${enriched.advertencia_capacidad ? `<div class="text-sm" style="margin-top:6px; font-weight:600; color:${enriched.bloqueada_por_capacidad ? '#f87171' : 'var(--warning)'};"><i class="fa-solid fa-triangle-exclamation"></i> ${this.esc(enriched.advertencia_capacidad)}</div>` : ''}
                 </div>`;
             }
         } catch (err) {
@@ -1552,6 +1932,10 @@ class FallecidosManager {
             this._formSelectedUnit = null;
             const box = document.getElementById('fform-selected-unit-box');
             if (box) box.innerHTML = '';
+            const pickerCtrl = document.getElementById('fform-unit-picker-controls');
+            if (pickerCtrl) pickerCtrl.style.display = '';
+            this._updateCreateUnitStatusUI();
+            document.getElementById('fform-unidad-search')?.focus();
         } else {
             this._movSelectedDestUnit = null;
             const box = document.getElementById('mov-selected-dest-box');
