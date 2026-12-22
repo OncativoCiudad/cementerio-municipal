@@ -111,6 +111,8 @@ class AppUI {
         if (padronBadge) padronBadge.textContent = '—';
         const falBadge = document.getElementById('badge-fallecidos-count');
         if (falBadge) falBadge.textContent = '—';
+        const concBadge = document.getElementById('badge-concesiones-count');
+        if (concBadge) concBadge.textContent = '—';
         const previewBox = document.getElementById('storage-test-preview');
         if (previewBox) {
             previewBox.innerHTML = '<p class="text-muted text-sm">Presioná el botón para solicitar una URL firmada temporal (miniatura WebP) desde Supabase Storage privado.</p>';
@@ -120,6 +122,9 @@ class AppUI {
         }
         if (window.fallecidosManager && typeof window.fallecidosManager.resetOnLogout === 'function') {
             window.fallecidosManager.resetOnLogout();
+        }
+        if (window.concesionesManager && typeof window.concesionesManager.resetOnLogout === 'function') {
+            window.concesionesManager.resetOnLogout();
         }
     }
 
@@ -142,9 +147,10 @@ class AppUI {
             const canInc = window.auth.canViewInconsistencies();
             const canAud = window.auth.canViewAudit();
 
-            const [cUnidades, cFallecidos, cHistorico, cFotos, cInc, cAud] = await Promise.all([
+            const [cUnidades, cFallecidos, cConcesiones, cHistorico, cFotos, cInc, cAud] = await Promise.all([
                 gw.countRows('unidades_funerarias', { dedupeKey: 'count:unidades' }),
                 gw.countRows('fallecidos', { dedupeKey: 'count:fallecidos' }),
+                gw.countRows('concesiones_alquileres', { dedupeKey: 'count:concesiones' }),
                 gw.countRows('relevamiento_historico', { dedupeKey: 'count:historico' }),
                 gw.countRows('fotografias', { dedupeKey: 'count:fotos' }),
                 canInc ? gw.countRows('importaciones_inconsistencias', { dedupeKey: 'count:inconsistencias' }) : Promise.resolve(null),
@@ -159,6 +165,7 @@ class AppUI {
             this._setText('stat-fotos', cFotos.toLocaleString('es-AR'));
             this._setText('badge-padron-count', cUnidades.toLocaleString('es-AR'));
             this._setText('badge-fallecidos-count', cFallecidos.toLocaleString('es-AR'));
+            this._setText('badge-concesiones-count', cConcesiones.toLocaleString('es-AR'));
             this._setText('kpi-inconsistencias', canInc && cInc !== null ? cInc.toLocaleString('es-AR') : 'Restringido');
             this._setText('kpi-auditoria', canAud && cAud !== null ? cAud.toLocaleString('es-AR') : 'Solo Admin');
 
@@ -296,6 +303,9 @@ class AppUI {
         }
         if (tabId === 'cuerpos' && window.fallecidosManager && typeof window.fallecidosManager.onTabActivated === 'function') {
             window.fallecidosManager.onTabActivated();
+        }
+        if (tabId === 'alquileres' && window.concesionesManager && typeof window.concesionesManager.onTabActivated === 'function') {
+            window.concesionesManager.onTabActivated();
         }
     }
 

@@ -14,7 +14,7 @@
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="css/styles.css?v=4.3.1">
+    <link rel="stylesheet" href="css/styles.css?v=4.4">
 </head>
 <body>
     <!-- PANTALLA DE INICIO DE SESIÓN SEGURA (SUPABASE AUTH — SIN REGISTRO PÚBLICO) -->
@@ -136,10 +136,10 @@
                         <span>Gestión de Restos</span>
                         <span class="badge" id="badge-fallecidos-count">—</span>
                     </button>
-                    <button class="nav-item" data-tab="alquileres" title="Próxima Etapa 4.4: Concesiones y vencimientos">
+                    <button class="nav-item" data-tab="alquileres" title="Concesiones, alquileres, vencimientos y renovaciones">
                         <i class="fa-solid fa-clock"></i>
                         <span>Alquileres y Vencimientos</span>
-                        <span class="badge">Etapa 4.4</span>
+                        <span class="badge" id="badge-concesiones-count">—</span>
                     </button>
                     <button class="nav-item" data-tab="historico" title="Próxima Etapa 4.5: Relevamiento histórico y fotografías">
                         <i class="fa-solid fa-landmark-dome"></i>
@@ -519,11 +519,187 @@
                     </div>
                 </section>
 
+                <!-- PESTAÑA ACTIVA ETAPA 4.4: CONCESIONES, ALQUILERES Y VENCIMIENTOS -->
                 <section id="tab-alquileres" class="tab-content" style="display:none;">
-                    <div class="card text-center" style="padding:3rem;">
-                        <i class="fa-solid fa-clock" style="font-size:2.5rem; color:#f97316; margin-bottom:1rem;"></i>
-                        <h3>Concesiones y Vencimientos — Próxima Etapa 4.4</h3>
-                        <p class="text-muted mt-3">Incluirá panel de vencimientos, renovaciones en <code>concesiones_renovaciones</code> y contacto con teléfonos recuperados. Ya podés filtrar vencimientos desde el Padrón de Panteones y Nichos.</p>
+                    <div class="pane-header">
+                        <div class="pane-title">
+                            <h2><i class="fa-solid fa-clock" style="color:#f97316;"></i> Concesiones, Alquileres y Vencimientos</h2>
+                            <p>Padrón paginado de las 4.414 concesiones con cálculo dinámico de vencimientos en fecha local de Argentina, renovaciones auditadas y exportación CSV.</p>
+                        </div>
+                        <div class="pane-controls" style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                            <button type="button" class="btn btn-outline btn-sm" onclick="concesionesManager.clearFilters()">
+                                <i class="fa-solid fa-filter-circle-xmark"></i> Limpiar Filtros
+                            </button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="btn-concesiones-export-csv" onclick="concesionesManager.exportFilteredCsv()" title="Exportar todos los resultados filtrados a CSV compatible con Excel">
+                                <i class="fa-solid fa-file-csv"></i> Exportar CSV (Excel)
+                            </button>
+                            <button type="button" class="btn btn-primary btn-sm concesiones-write-only" id="btn-nueva-concesion" onclick="concesionesManager.openCreateConcesionModal()">
+                                <i class="fa-solid fa-file-circle-plus"></i> Nueva Concesión
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Panel de Situación Administrativa (fecha local Argentina) -->
+                    <div class="card" style="margin-bottom: 1rem;" id="concesiones-summary-panel"></div>
+
+                    <!-- Barra de Búsqueda + Filtros Combinables AND en PostgreSQL -->
+                    <div class="card" style="margin-bottom: 1rem;">
+                        <div class="padron-search-bar">
+                            <div class="padron-search-input-wrap">
+                                <i class="fa-solid fa-magnifying-glass"></i>
+                                <input type="text" id="concesiones-search-input" class="form-control" placeholder="Buscar por N° de unidad, código interno, titular, DNI/CUIT, expediente o ubicación (sin acentos ni mayúsculas)..." autocomplete="off">
+                            </div>
+                            <button type="button" class="btn btn-primary btn-sm" onclick="concesionesManager.loadConcesionesPage()">
+                                <i class="fa-solid fa-search"></i> Buscar
+                            </button>
+                        </div>
+
+                        <div class="conc-filters-grid">
+                            <select id="concesiones-filter-estado" class="form-control" title="Estado administrativo calculado (fecha Argentina)">
+                                <option value="">Todos los estados</option>
+                                <option value="vigente">Temporal vigente (&gt; 30 días)</option>
+                                <option value="proximo_vencer">Próximo a vencer (≤ 30 días)</option>
+                                <option value="vencido">Vencida</option>
+                                <option value="perpetuo">Perpetua</option>
+                                <option value="sin_fecha_definida">Sin fecha de vencimiento</option>
+                                <option value="dato_invalido">Fecha inválida (revisar)</option>
+                                <option value="finalizado">Finalizada (histórica)</option>
+                            </select>
+
+                            <select id="concesiones-filter-ventana" class="form-control" title="Filtro operativo por ventana de vencimiento">
+                                <option value="">Todas las ventanas</option>
+                                <option value="30">Vencen en próximos 30 días</option>
+                                <option value="60">Vencen en próximos 60 días</option>
+                                <option value="90">Vencen en próximos 90 días</option>
+                            </select>
+
+                            <select id="concesiones-filter-regimen" class="form-control" title="Régimen de concesión">
+                                <option value="">Todos los regímenes</option>
+                                <option value="alquilado">Alquilado</option>
+                                <option value="perpetuo">Perpetuo</option>
+                                <option value="prestado">Prestado</option>
+                                <option value="concesion_temporal">Concesión temporal</option>
+                                <option value="desconocido_ambiguo">Desconocido o ambiguo</option>
+                                <option value="otro">Otro</option>
+                                <option value="desconocido">Desconocido</option>
+                            </select>
+
+                            <select id="concesiones-filter-anio" class="form-control" title="Año de vencimiento">
+                                <option value="">Todos los años</option>
+                            </select>
+
+                            <select id="concesiones-filter-mes" class="form-control" title="Mes de vencimiento">
+                                <option value="">Todos los meses</option>
+                                <option value="1">Enero</option>
+                                <option value="2">Febrero</option>
+                                <option value="3">Marzo</option>
+                                <option value="4">Abril</option>
+                                <option value="5">Mayo</option>
+                                <option value="6">Junio</option>
+                                <option value="7">Julio</option>
+                                <option value="8">Agosto</option>
+                                <option value="9">Septiembre</option>
+                                <option value="10">Octubre</option>
+                                <option value="11">Noviembre</option>
+                                <option value="12">Diciembre</option>
+                            </select>
+
+                            <div class="conc-date-range">
+                                <input type="date" id="concesiones-filter-desde" class="form-control" title="Vencimiento desde" aria-label="Vencimiento desde">
+                                <input type="date" id="concesiones-filter-hasta" class="form-control" title="Vencimiento hasta" aria-label="Vencimiento hasta">
+                            </div>
+
+                            <select id="concesiones-filter-categoria" class="form-control" title="Categoría de unidad">
+                                <option value="">Todas las categorías</option>
+                                <option value="panteon">Panteón</option>
+                                <option value="nicho">Nicho</option>
+                                <option value="nichera">Nichera</option>
+                                <option value="tumulo">Túmulo</option>
+                                <option value="parcela">Parcela</option>
+                                <option value="otra">Otra</option>
+                                <option value="sin_especificar">Sin especificar</option>
+                            </select>
+
+                            <select id="concesiones-filter-sector" class="form-control" title="Sector">
+                                <option value="">Todos los sectores</option>
+                            </select>
+
+                            <select id="concesiones-filter-grupo" class="form-control" title="Grupo / Galería">
+                                <option value="">Todos los grupos (G-01..G-30)</option>
+                            </select>
+
+                            <select id="concesiones-sort-select" class="form-control" title="Ordenamiento determinístico">
+                                <option value="vencimiento:asc">Orden: Vencimiento (próximos / antiguos)</option>
+                                <option value="vencimiento:desc">Orden: Vencimiento (lejanos primero)</option>
+                                <option value="numero_original:asc">Orden: N° Unidad (A–Z)</option>
+                                <option value="numero_original:desc">Orden: N° Unidad (Z–A)</option>
+                                <option value="titular:asc">Orden: Titular (A–Z)</option>
+                                <option value="estado:asc">Orden: Estado administrativo</option>
+                                <option value="regimen:asc">Orden: Régimen</option>
+                            </select>
+
+                            <label class="padron-check-label">
+                                <input type="checkbox" id="concesiones-filter-revision">
+                                <span>Solo requiere revisión</span>
+                            </label>
+
+                            <label class="padron-check-label">
+                                <input type="checkbox" id="concesiones-filter-historicas">
+                                <span>Incluir finalizadas</span>
+                            </label>
+                        </div>
+
+                        <div id="concesiones-active-filters" class="padron-active-filters hidden"></div>
+
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-top:0.75rem; padding-top:0.65rem; border-top:1px solid var(--border-color);">
+                            <small id="concesiones-query-status" class="text-muted">Listo para consultar concesiones en PostgreSQL.</small>
+                            <div style="display:flex; align-items:center; gap:0.5rem;">
+                                <small class="text-muted">Por página:</small>
+                                <select id="concesiones-pagesize-select" class="form-control" style="width:auto; padding:4px 8px; font-size:0.82rem;">
+                                    <option value="25" selected>25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tabla paginada de Concesiones -->
+                    <div class="card" id="concesiones-table-card">
+                        <div class="padron-table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Unidad y Ubicación</th>
+                                        <th>Titular(es) / Ocupación</th>
+                                        <th>Régimen / Exp.</th>
+                                        <th>Vencimiento</th>
+                                        <th>Estado Administrativo</th>
+                                        <th>Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="concesiones-table-body">
+                                    <tr>
+                                        <td colspan="6" class="text-center text-muted" style="padding:2rem;">
+                                            Cargando concesiones desde PostgreSQL...
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="padron-pagination">
+                            <small id="concesiones-pagination-info" class="text-muted">—</small>
+                            <div style="display:flex; align-items:center; gap:0.5rem;">
+                                <button type="button" class="btn btn-outline btn-sm" id="concesiones-btn-prev" onclick="concesionesManager.goToPage(-1)" disabled>
+                                    <i class="fa-solid fa-chevron-left"></i> Anterior
+                                </button>
+                                <span id="concesiones-page-indicator" class="text-sm" style="min-width:60px; text-align:center; font-weight:600;">1 / 1</span>
+                                <button type="button" class="btn btn-outline btn-sm" id="concesiones-btn-next" onclick="concesionesManager.goToPage(1)" disabled>
+                                    Siguiente <i class="fa-solid fa-chevron-right"></i>
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </section>
 
@@ -1196,14 +1372,284 @@
         </div>
     </div>
 
+    <!-- MODAL ETAPA 4.4: FICHA INDIVIDUAL DE CONCESIÓN -->
+    <div id="modal-concesion-detalle" class="modal-backdrop hidden" style="z-index: 1030;">
+        <div class="modal-content modal-lg" style="max-width: 860px; max-height: 92vh; display:flex; flex-direction:column;">
+            <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+                <h3 id="concesion-detalle-title" style="margin:0;"><i class="fa-solid fa-file-contract" style="color:#f97316;"></i> Ficha de Concesión</h3>
+                <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                    <div id="concesion-detalle-header-actions" style="display:flex; gap:0.4rem; flex-wrap:wrap;"></div>
+                    <button type="button" class="btn-close" onclick="ui.closeModal('modal-concesion-detalle')">&times;</button>
+                </div>
+            </div>
+            <div id="concesion-detalle-body" class="modal-body" style="overflow-y:auto;"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-concesion-detalle')">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.4: ALTA / EDICIÓN ADMINISTRATIVA DE CONCESIÓN -->
+    <div id="modal-concesion-form" class="modal-backdrop hidden" style="z-index: 1040;">
+        <div class="modal-content fform-modal-content" style="max-width: 680px;">
+            <div class="modal-header">
+                <h3 id="concesion-form-title"><i class="fa-solid fa-file-circle-plus"></i> Nueva Concesión Administrativa</h3>
+                <button type="button" class="btn-close" onclick="ui.closeModal('modal-concesion-form')">&times;</button>
+            </div>
+            <form id="form-concesion" class="fform-modal-form" onsubmit="concesionesManager.onConcesionFormSubmit(event)">
+                <div class="modal-body fform-modal-body">
+                    <div id="cform-edit-note" class="fform-exceptional-alert hidden" style="margin-bottom:0.85rem;">
+                        <i class="fa-solid fa-circle-info"></i>
+                        <div>
+                            Esta pantalla edita los datos administrativos complementarios. Para modificar el vencimiento utilizá <strong>Renovar</strong>, para cambiar de régimen utilizá <strong>Cambiar Régimen</strong> y para corregir errores históricos utilizá <strong>Rectificar</strong> (solo Administrador).
+                        </div>
+                    </div>
+
+                    <div id="cform-unidad-wrap" class="form-group">
+                        <label for="cform-unidad-search">Unidad funeraria (sin concesión vigente) *:</label>
+                        <div id="cform-selected-unit-box"></div>
+                        <div id="cform-unidad-search-wrap">
+                            <input type="text" id="cform-unidad-search" class="form-control" placeholder="Buscar por N° de unidad, código interno o sector..." autocomplete="off">
+                            <div id="cform-unit-results" class="titular-pick-list" style="margin-top:0.45rem;"></div>
+                        </div>
+                    </div>
+
+                    <div class="form-grid-2">
+                        <div class="form-group" id="cform-regimen-wrap">
+                            <label for="cform-regimen">Régimen de concesión *:</label>
+                            <select id="cform-regimen" class="form-control">
+                                <option value="alquilado">Alquilado</option>
+                                <option value="concesion_temporal">Concesión temporal</option>
+                                <option value="perpetuo">Perpetuo (sin vencimiento)</option>
+                                <option value="prestado">Prestado</option>
+                                <option value="otro">Otro</option>
+                                <option value="desconocido">Desconocido</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="cform-fecha-inicio">Fecha de inicio (opcional):</label>
+                            <input type="date" id="cform-fecha-inicio" class="form-control">
+                        </div>
+
+                        <div class="form-group" id="cform-venc-wrap">
+                            <label for="cform-fecha-venc">Fecha de vencimiento (opcional, no inventar si se desconoce):</label>
+                            <input type="date" id="cform-fecha-venc" class="form-control">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="cform-plazo">Plazo otorgado (opcional, texto libre):</label>
+                            <input type="text" id="cform-plazo" class="form-control" placeholder="Ej. 5 años, 10 años, prórroga anual...">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="cform-expediente">Expediente / Resolución / Recibo:</label>
+                            <input type="text" id="cform-expediente" class="form-control" placeholder="Ej. Exp. 1234/2026">
+                        </div>
+
+                        <div class="form-group" style="display:flex; align-items:flex-end;">
+                            <label class="padron-check-label">
+                                <input type="checkbox" id="cform-requiere-revision">
+                                <span>Marcar para revisión administrativa</span>
+                            </label>
+                        </div>
+
+                        <div class="form-group" id="cform-motivo-wrap" style="grid-column:1/-1;">
+                            <label for="cform-motivo">Motivo / Referencia del alta (opcional):</label>
+                            <input type="text" id="cform-motivo" class="form-control" placeholder="Por defecto: Alta administrativa de concesión">
+                        </div>
+
+                        <div class="form-group" style="grid-column:1/-1; margin-bottom:0;">
+                            <label for="cform-observaciones">Observaciones administrativas:</label>
+                            <textarea id="cform-observaciones" class="form-control" rows="2"></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-concesion-form')">Cancelar</button>
+                    <button type="submit" id="cform-submit-btn" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Registrar Concesión</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.4: RENOVACIÓN / PRÓRROGA DE CONCESIÓN TEMPORAL (CON PREVIEW Y CONFIRMACIÓN) -->
+    <div id="modal-concesion-renovar" class="modal-backdrop hidden" style="z-index: 1045;">
+        <div class="modal-content fform-modal-content" style="max-width: 720px;">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-rotate" style="color:#f97316;"></i> Renovar / Prorrogar Concesión Temporal</h3>
+                <button type="button" class="btn-close" onclick="ui.closeModal('modal-concesion-renovar')">&times;</button>
+            </div>
+            <form id="form-concesion-renovar" class="fform-modal-form" onsubmit="concesionesManager.prepareRenewConfirmation(event)">
+                <div class="modal-body fform-modal-body">
+                    <div id="crenew-preview-box"></div>
+
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label for="crenew-tipo-evento">Tipo de trámite *:</label>
+                            <select id="crenew-tipo-evento" class="form-control" required>
+                                <option value="renovacion">Renovación</option>
+                                <option value="prorroga">Prórroga</option>
+                                <option value="regularizacion">Regularización de vencimiento</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="crenew-fecha-tramite">Fecha efectiva del trámite *:</label>
+                            <input type="date" id="crenew-fecha-tramite" class="form-control" required>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="crenew-fecha-inicio-nueva">Nueva fecha de inicio (opcional):</label>
+                            <input type="date" id="crenew-fecha-inicio-nueva" class="form-control">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="crenew-fecha-venc-nueva">Nueva fecha de vencimiento *:</label>
+                            <input type="date" id="crenew-fecha-venc-nueva" class="form-control" required>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="crenew-plazo">Plazo otorgado (opcional, sin duración asumida):</label>
+                            <input type="text" id="crenew-plazo" class="form-control" placeholder="Ej. 5 años según ordenanza vigente...">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="crenew-expediente">Expediente / Recibo / Resolución:</label>
+                            <input type="text" id="crenew-expediente" class="form-control" placeholder="Ej. Exp. 2026-...">
+                        </div>
+
+                        <div class="form-group" style="grid-column:1/-1;">
+                            <label for="crenew-motivo">Motivo administrativo *:</label>
+                            <input type="text" id="crenew-motivo" class="form-control" required placeholder="Ej. Renovación de alquiler solicitada por titular">
+                        </div>
+
+                        <div class="form-group" style="grid-column:1/-1; margin-bottom:0;">
+                            <label for="crenew-observaciones">Observaciones (opcional):</label>
+                            <textarea id="crenew-observaciones" class="form-control" rows="2"></textarea>
+                        </div>
+                    </div>
+
+                    <div id="crenew-confirm-box" class="mov-confirm-box hidden"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-concesion-renovar')">Cancelar</button>
+                    <button type="submit" id="crenew-btn-review" class="btn btn-primary">
+                        <i class="fa-solid fa-clipboard-check"></i> Revisar y Confirmar
+                    </button>
+                    <button type="button" id="crenew-btn-confirm-exec" class="btn btn-primary" style="display:none; background:#059669;" onclick="concesionesManager.executeConfirmedRenew()">
+                        <i class="fa-solid fa-check-double"></i> Confirmar Renovación
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.4: OPERACIÓN ADMINISTRATIVA SENSIBLE (SOLO ADMINISTRADOR) -->
+    <div id="modal-concesion-admin-op" class="modal-backdrop hidden" style="z-index: 1050;">
+        <div class="modal-content fform-modal-content" style="max-width: 640px;">
+            <div class="modal-header">
+                <h3 id="cadm-modal-title"><i class="fa-solid fa-shield-halved"></i> Operación Administrativa (Solo Admin)</h3>
+                <button type="button" class="btn-close" onclick="ui.closeModal('modal-concesion-admin-op')">&times;</button>
+            </div>
+            <form id="form-concesion-admin-op" class="fform-modal-form" onsubmit="concesionesManager.prepareAdminOpConfirmation(event)">
+                <div class="modal-body fform-modal-body">
+                    <div id="cadm-summary-box" class="detail-subcard" style="margin-bottom:0.85rem;"></div>
+
+                    <div id="cadm-finalizacion-alert" class="fform-exceptional-alert" style="display:none; margin-bottom:0.85rem;">
+                        <i class="fa-solid fa-triangle-exclamation"></i>
+                        <div>
+                            <strong>Independencia física garantizada:</strong> la finalización administrativa cierra únicamente la vigencia de esta concesión y conserva el historial completo. <strong>No</strong> altera la ocupación física, ni los fallecidos alojados, ni habilita reasignación automática.
+                        </div>
+                    </div>
+
+                    <div class="form-grid-2">
+                        <div class="form-group" id="cadm-regimen-wrap">
+                            <label for="cadm-regimen">Régimen de concesión:</label>
+                            <select id="cadm-regimen" class="form-control">
+                                <option value="alquilado">Alquilado</option>
+                                <option value="concesion_temporal">Concesión temporal</option>
+                                <option value="perpetuo">Perpetuo (sin vencimiento)</option>
+                                <option value="prestado">Prestado</option>
+                                <option value="otro">Otro</option>
+                                <option value="desconocido">Desconocido</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group" id="cadm-fecha-efectiva-wrap">
+                            <label for="cadm-fecha-efectiva">Fecha efectiva:</label>
+                            <input type="date" id="cadm-fecha-efectiva" class="form-control">
+                        </div>
+
+                        <div class="form-group" id="cadm-fecha-inicio-wrap">
+                            <label for="cadm-fecha-inicio">Fecha de inicio:</label>
+                            <input type="date" id="cadm-fecha-inicio" class="form-control">
+                        </div>
+
+                        <div class="form-group" id="cadm-fecha-venc-wrap">
+                            <label for="cadm-fecha-venc">Fecha de vencimiento:</label>
+                            <input type="date" id="cadm-fecha-venc" class="form-control">
+                        </div>
+
+                        <div class="form-group" id="cadm-limpiar-venc-wrap" style="grid-column:1/-1; display:none;">
+                            <label class="padron-check-label">
+                                <input type="checkbox" id="cadm-limpiar-venc">
+                                <span>Dejar sin fecha de vencimiento (si la fecha cargada era errónea y se desconoce la real)</span>
+                            </label>
+                        </div>
+
+                        <div class="form-group" id="cadm-plazo-wrap">
+                            <label for="cadm-plazo">Plazo otorgado (opcional):</label>
+                            <input type="text" id="cadm-plazo" class="form-control">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="cadm-expediente">Expediente / Resolución / Autorización:</label>
+                            <input type="text" id="cadm-expediente" class="form-control" placeholder="Ej. Res. Municipal 2026-...">
+                        </div>
+
+                        <div class="form-group" id="cadm-revision-wrap" style="grid-column:1/-1; display:none;">
+                            <label class="padron-check-label">
+                                <input type="checkbox" id="cadm-requiere-revision">
+                                <span>Mantener marcada para revisión administrativa</span>
+                            </label>
+                        </div>
+
+                        <div class="form-group" style="grid-column:1/-1;">
+                            <label for="cadm-motivo">Motivo administrativo obligatorio *:</label>
+                            <input type="text" id="cadm-motivo" class="form-control" required placeholder="Justificación administrativa del cambio o rectificación">
+                        </div>
+
+                        <div class="form-group" style="grid-column:1/-1; margin-bottom:0;">
+                            <label for="cadm-observaciones">Observaciones (opcional):</label>
+                            <textarea id="cadm-observaciones" class="form-control" rows="2"></textarea>
+                        </div>
+                    </div>
+
+                    <div id="cadm-confirm-box" class="mov-confirm-box hidden"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-concesion-admin-op')">Cancelar</button>
+                    <button type="submit" id="cadm-btn-review" class="btn btn-primary">
+                        <i class="fa-solid fa-clipboard-check"></i> Revisar y Confirmar
+                    </button>
+                    <button type="button" id="cadm-btn-confirm-exec" class="btn btn-primary" style="display:none; background:#d97706;" onclick="concesionesManager.executeConfirmedAdminOp()">
+                        <i class="fa-solid fa-shield-halved"></i> Confirmar Operación
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- SDK Oficial de Supabase v2 (sin claves privilegiadas, sin Google Sheets ni GViz) -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-    <script src="js/supabaseConfig.js?v=4.3.1"></script>
-    <script src="js/supabaseClient.js?v=4.3.1"></script>
-    <script src="js/storageService.js?v=4.3.1"></script>
-    <script src="js/auth.js?v=4.3.1"></script>
-    <script src="js/padronManager.js?v=4.3.1"></script>
-    <script src="js/fallecidosManager.js?v=4.3.1"></script>
-    <script src="js/app.js?v=4.3.1"></script>
+    <script src="js/supabaseConfig.js?v=4.4"></script>
+    <script src="js/supabaseClient.js?v=4.4"></script>
+    <script src="js/storageService.js?v=4.4"></script>
+    <script src="js/auth.js?v=4.4"></script>
+    <script src="js/padronManager.js?v=4.4"></script>
+    <script src="js/fallecidosManager.js?v=4.4"></script>
+    <script src="js/concesionesManager.js?v=4.4"></script>
+    <script src="js/app.js?v=4.4"></script>
 </body>
 </html>

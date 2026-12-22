@@ -1822,5 +1822,124 @@ body.light-theme .btn-link-inline {
     }
 }
 
+/* Etapa 4.4 — Panel de Situación Administrativa y Filtros de Concesiones */
+.conc-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 0.65rem;
+    margin-bottom: 0.75rem;
+}
+
+.conc-kpi-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.2rem;
+    padding: 0.75rem 0.85rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-color);
+    border-left: 4px solid var(--kpi-accent, var(--primary));
+    background: var(--bg-surface-elevated);
+    color: var(--text-main);
+    text-align: left;
+    cursor: pointer;
+    transition: var(--transition-fast);
+}
+
+.conc-kpi-card:hover {
+    border-color: var(--kpi-accent, var(--primary));
+    transform: translateY(-1px);
+}
+
+.conc-kpi-card.active {
+    background: var(--primary-light);
+    border-color: var(--kpi-accent, var(--primary));
+    box-shadow: 0 0 0 1px var(--kpi-accent, var(--primary));
+}
+
+.conc-kpi-title {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.conc-kpi-val {
+    font-size: 1.45rem;
+    font-weight: 800;
+    line-height: 1.15;
+    color: var(--text-main);
+}
+
+.conc-kpi-sub {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+}
+
+.conc-transversal-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--border-color);
+}
+
+.conc-pill-btn {
+    padding: 0.3rem 0.65rem;
+    border-radius: var(--radius-full);
+    border: 1px solid var(--border-color);
+    background: var(--bg-surface);
+    color: var(--text-main);
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: var(--transition-fast);
+}
+
+.conc-pill-btn:hover,
+.conc-pill-btn.active {
+    border-color: var(--primary);
+    background: var(--primary-light);
+    color: var(--primary);
+}
+
+.conc-legal-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin-top: 0.65rem;
+    padding: 0.55rem 0.75rem;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface-elevated);
+    border: 1px dashed var(--border-color);
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+
+.conc-legal-note i {
+    color: var(--primary);
+    margin-top: 2px;
+}
+
+.conc-filters-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 0.6rem;
+    margin-top: 0.75rem;
+}
+
+.conc-date-range {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.35rem;
+    grid-column: span 2;
+}
+
+@media (max-width: 720px) {
+    .conc-date-range {
+        grid-column: span 1;
+        grid-template-columns: 1fr;
+    }
+}
+
 
 

@@ -1578,30 +1578,46 @@ class PadronManager {
                             : '<div class="detail-history-box"><i class="fa-solid fa-clock-rotate-left" style="margin-right:5px;"></i> <strong>Ocupaciones históricas anteriores (0):</strong> sin egresos, traslados ni exhumaciones anteriores registradas.</div>'}`}
                 </div>
 
-                <!-- 4. CONCESIÓN / ALQUILER VIGENTE -->
+                <!-- 4. CONCESIÓN / ALQUILER VIGENTE (INTEGRACIÓN ETAPA 4.4) -->
                 <div class="detail-section" id="detail-section-concesiones">
                     <div class="detail-section-header">
-                        <h4><i class="fa-solid fa-file-contract" style="color:#8b5cf6;"></i> Concesión y Vencimiento</h4>
-                        <span class="text-sm text-muted">Concesiones y renovaciones en Etapa 4.4</span>
+                        <h4><i class="fa-solid fa-file-contract" style="color:#f97316;"></i> Concesión y Vencimiento</h4>
+                        <div style="display:flex; gap:0.4rem; flex-wrap:wrap; align-items:center;">
+                            ${concesionVig
+                                ? `<button type="button" class="btn btn-outline btn-sm" onclick="concesionesManager.openConcesionDetail('${this.esc(concesionVig.id)}')" title="Abrir ficha completa de concesión e historial de renovaciones">
+                                        <i class="fa-solid fa-file-contract"></i> Ficha Concesión
+                                   </button>
+                                   ${writable && concesionVig.regimen_normalizado !== 'perpetuo' ? `<button type="button" class="btn btn-primary btn-sm" onclick="concesionesManager.openRenewModal('${this.esc(concesionVig.id)}')" title="Registrar renovación o prórroga temporal">
+                                        <i class="fa-solid fa-rotate"></i> Renovar
+                                   </button>` : ''}`
+                                : (writable ? `<button type="button" class="btn btn-primary btn-sm" onclick="concesionesManager.openCreateConcesionModal('${this.esc(u.id)}')" title="Registrar concesión administrativa para esta unidad">
+                                        <i class="fa-solid fa-file-circle-plus"></i> Registrar Concesión
+                                   </button>` : '<span class="text-sm text-muted">Solo lectura</span>')}
+                        </div>
                     </div>
                     ${errs.concesiones
                         ? renderSectionError('concesiones y vencimientos', errs.concesiones)
                         : `${concesionVig ? `<div class="detail-meta-grid">
-                            <div><span>Régimen normalizado:</span> <strong>${this.esc(concesionVig.regimen_normalizado || 'desconocido')}</strong></div>
+                            <div><span>Régimen normalizado:</span> <strong>${this.esc(window.concesionesManager ? window.concesionesManager._formatRegimen(concesionVig.regimen_normalizado) : (concesionVig.regimen_normalizado || 'desconocido'))}</strong></div>
                             <div><span>Régimen original:</span> ${this.esc(concesionVig.regimen_original || '—')}</div>
                             <div><span>Fecha inicio:</span> ${this.esc(this._formatDate(concesionVig.fecha_inicio) || '—')}</div>
-                            <div><span>Fecha vencimiento:</span> ${this.esc(this._formatDate(concesionVig.fecha_vencimiento) || '—')}${concesionVig.fecha_vencimiento_valida === false ? ' <span class="tag-status red">Dato inválido</span>' : ''}</div>
+                            <div><span>Fecha vencimiento:</span> ${concesionVig.regimen_normalizado === 'perpetuo' ? 'Sin vencimiento (Perpetua)' : this.esc(this._formatDate(concesionVig.fecha_vencimiento) || 'No informada')}${concesionVig.fecha_vencimiento_valida === false ? ' <span class="tag-status red">Dato inválido</span>' : ''}</div>
+                            ${concesionVig.plazo_descripcion ? `<div><span>Plazo otorgado:</span> ${this.esc(concesionVig.plazo_descripcion)}</div>` : ''}
+                            ${concesionVig.numero_expediente ? `<div><span>Expediente / Resolución:</span> ${this.esc(concesionVig.numero_expediente)}</div>` : ''}
                             ${concesionVig.fecha_vencimiento_original ? `<div><span>Valor original vencimiento:</span> <code>${this.esc(concesionVig.fecha_vencimiento_original)}</code></div>` : ''}
                             <div><span>Estado administrativo:</span> ${this.esc(concesionVig.estado_administrativo || '—')}</div>
                             ${concesionVig.observaciones ? `<div style="grid-column:1/-1;"><span>Observaciones concesión:</span> ${this.esc(concesionVig.observaciones)}</div>` : ''}
-                        </div>` : '<p class="text-sm text-muted">Sin concesión registrada.</p>'}
+                        </div>` : '<p class="text-sm text-muted">Sin concesión vigente registrada.</p>'}
                         ${historicasConc.length
                             ? `<details class="mt-3">
                                     <summary class="text-sm" style="cursor:pointer; font-weight:600;">Historial de concesiones anteriores (${historicasConc.length})</summary>
                                     <div class="detail-list" style="margin-top:0.5rem;">${historicasConc.map((c) => `
                                         <div class="detail-list-item">
-                                            <span><strong>${this.esc(c.regimen_normalizado || 'desconocido')}</strong> (${this.esc(c.estado_administrativo || '—')})</span>
-                                            <span class="padron-cell-sub">Venc.: ${this.esc(this._formatDate(c.fecha_vencimiento) || c.fecha_vencimiento_original || '—')}</span>
+                                            <div>
+                                                <strong>${this.esc(c.regimen_normalizado || 'desconocido')}</strong> (${this.esc(c.estado_administrativo || '—')})
+                                                <div class="padron-cell-sub">Venc.: ${this.esc(this._formatDate(c.fecha_vencimiento) || c.fecha_vencimiento_original || '—')}${c.fecha_finalizacion ? ` · Fin: ${this.esc(this._formatDate(c.fecha_finalizacion))}` : ''}</div>
+                                            </div>
+                                            <button type="button" class="btn btn-outline btn-sm" onclick="concesionesManager.openConcesionDetail('${this.esc(c.id)}')">Ver</button>
                                         </div>
                                     `).join('')}</div>
                                </details>`

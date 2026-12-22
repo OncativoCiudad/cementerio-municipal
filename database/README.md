@@ -16,7 +16,14 @@ Esta carpeta contiene los scripts SQL diseñados en la **Etapa 2** para migrar p
    - `registrar_movimiento_fallecido_v2(...)`: ejecución atómica ACID con `FOR UPDATE` (orden determinístico anti-deadlock), `idempotency_key`, control de capacidad verificada y soporte de `ingreso_inicial`, `ingreso_externo`, `traslado_interno`, `exhumacion`, `traslado_externo` y `reduccion`.
    - `crear_fallecido_con_inhumacion(...)`: alta atómica de fallecido + inhumación/ingreso inicial opcional con idempotencia temprana y rollback completo ante error.
    - `rectificar_movimiento_fallecido(...)`: rectificación administrativa auditable exclusiva para `administrador` (sin eliminación física de registros históricos).
-6. [`seed_test.sql`](seed_test.sql): Datos **100 % ficticios y anonimizados** para pruebas locales y validación automática. **No ejecutar nunca en producción.**
+6. [`etapa_4_4_funciones.sql`](etapa_4_4_funciones.sql): Migración aditiva y 8 funciones `SECURITY INVOKER` de **Etapa 4.4 (Concesiones, Alquileres y Vencimientos)**:
+   - Ampliación aditiva de `enum_tipo_renovacion` (`alta`, `finalizacion`, `rectificacion`), columnas administrativas opcionales en `concesiones_alquileres` (`plazo_descripcion`, `fecha_finalizacion`, `motivo_finalizacion`, `idempotency_key`) y `concesiones_renovaciones` (`regimen_anterior`, `regimen_nuevo`, `fecha_inicio_nueva`, `plazo_descripcion`, `motivo`, `idempotency_key`), índices únicos parciales de idempotencia y ajuste del check `chk_renovaciones_fechas` para admitir rectificaciones hacia atrás.
+   - Utilidades de fecha local de Argentina (`America/Argentina/Cordoba`): `hoy_argentina()` y `calcular_estado_concesion_ar(...)`, más alineación de la vista `v_unidades_resumen_ocupacion` con `hoy_argentina()`.
+   - `obtener_resumen_concesiones_ar(...)`: panel de situación administrativa con partición disjunta exacta sin duplicaciones + indicadores transversales (ventanas operativas 30/60/90 días, régimen desconocido/ambiguo, requiere revisión, finalizadas).
+   - `buscar_concesiones_unaccent(...)`: padrón paginado multi-palabra sin acentos con filtros combinados `AND` (año, mes, rango personalizado, ventana operativa 30/60/90d, régimen, estado dinámico AR, categoría, sector, grupo, solo revisión, incluir finalizadas) y conteo exacto.
+   - `crear_concesion_administrativa(...)`, `editar_concesion_administrativa(...)` y `renovar_concesion_administrativa(...)`: gestión atómica ACID (`administrador` / `operador`) con bloqueo `FOR UPDATE`, idempotencia, conservación de historial en `concesiones_renovaciones` e independencia total respecto a titularidad y ocupación física.
+   - `finalizar_concesion_administrativa(...)`, `cambiar_regimen_concesion(...)` y `rectificar_concesion_administrativa(...)`: operaciones administrativas sensibles restringidas exclusivamente al rol `administrador`.
+7. [`seed_test.sql`](seed_test.sql): Datos **100 % ficticios y anonimizados** para pruebas locales y validación automática. **No ejecutar nunca en producción.**
 
 ## Orden de ejecución en Supabase (SQL Editor o Supabase CLI)
 
@@ -36,7 +43,13 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_2_funciones.sql
 # 5. Aplicar migración aditiva y funciones SECURITY INVOKER de Etapa 4.3
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_3_funciones.sql
 
-# 6. (SOLO EN ENTORNOS DE PRUEBA / LOCAL) Cargar datos ficticios
+# 6. Aplicar migración aditiva y funciones SECURITY INVOKER de Etapa 4.4
+# Nota: si el cliente SQL agrupa el archivo en una única transacción, ejecutar
+# primero los 3 ALTER TYPE public.enum_tipo_renovacion ADD VALUE IF NOT EXISTS
+# en sentencias separadas (autocommit) antes del resto del script.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_4_funciones.sql
+
+# 7. (SOLO EN ENTORNOS DE PRUEBA / LOCAL) Cargar datos ficticios
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/seed_test.sql
 ```
 
@@ -45,5 +58,5 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/seed_test.sql
 - **Identidad estable:** Cada entidad usa UUID interno independiente de la numeración física (`numero_original` como `text` para conservar alfanuméricos como `12A`, `12B`).
 - **No pérdida de datos:** Se preservan valores originales (`categoria_original`, `regimen_original`, `fecha_vencimiento_original`, `texto_original_celda`, `datos_origen_jsonb`) y trazabilidad hasta planilla/hoja/fila/columna.
 - **Separación conceptual:** Capacidad física, fallecidos alojados, disponibilidad administrativa, titularidad y vencimientos están desacoplados; nunca se infiere disponibilidad, capacidad ni perpetuidad por ausencia de datos.
-- **Trazabilidad inviolable:** `movimientos_fallecidos` y `auditoria_operaciones` son append-only (sin `UPDATE`/`DELETE` por ningún rol); las rectificaciones administrativas registran asientos compensatorios inmutables.
+- **Trazabilidad inviolable:** `movimientos_fallecidos`, `concesiones_renovaciones` y `auditoria_operaciones` son append-only (sin `UPDATE`/`DELETE` por ningún rol); las rectificaciones administrativas registran asientos compensatorios inmutables.
 - **Sin secretos ni datos reales:** Ningún archivo en `database/` contiene datos personales reales ni claves de acceso.
