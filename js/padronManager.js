@@ -65,6 +65,13 @@ class PadronManager {
             .replace(/'/g, '&#39;');
     }
 
+    fmtNum(val) {
+        if (window.ui && typeof window.ui.formatUnitNumber === 'function') {
+            return window.ui.formatUnitNumber(val);
+        }
+        return val ? String(val) : 'S/N';
+    }
+
     canWrite() {
         return Boolean(window.auth && window.auth.canWrite());
     }
@@ -164,7 +171,10 @@ class PadronManager {
             list.push({ key: 'sectorCodigo', label: `Sector: ${sec ? sec.nombre : this.state.sectorCodigo}` });
         }
         if (this.state.grupoCodigo) {
-            list.push({ key: 'grupoCodigo', label: `Grupo: ${this.state.grupoCodigo}` });
+            const grpLabel = this.state.grupoCodigo === 'SIN_GRUPO'
+                ? 'Sin grupo asignado'
+                : this.state.grupoCodigo;
+            list.push({ key: 'grupoCodigo', label: `Grupo: ${grpLabel}` });
         }
         if (this.state.estadoVencimiento) {
             const estLabels = {
@@ -172,6 +182,7 @@ class PadronManager {
                 vigente: 'Vigente',
                 proximo_vencer: 'Próximo a vencer',
                 vencido: 'Vencido',
+                cooperativa_no_municipal: 'Cooperativa (G-28)',
                 sin_fecha_definida: 'Sin fecha definida',
                 dato_invalido: 'Dato inválido'
             };
@@ -382,8 +393,9 @@ class PadronManager {
         if (grpFilter) {
             const prevGrp = this.state.grupoCodigo || grpFilter.value || '';
             grpFilter.innerHTML = '<option value="">Todos los grupos (G-01..G-30)</option>' +
-                this.grupos.map((g) => `<option value="${this.esc(g.codigo)}">${this.esc(g.codigo)} — ${this.esc(g.nombre)}${g.planta_nivel && g.planta_nivel !== 'unica' ? ` (${this.esc(g.planta_nivel)})` : ''}</option>`).join('');
-            if (prevGrp && this.grupos.some((g) => g.codigo === prevGrp)) {
+                '<option value="SIN_GRUPO">Sin grupo asignado (Nichos sin grupo)</option>' +
+                this.grupos.map((g) => `<option value="${this.esc(g.codigo)}">${this.esc(g.codigo)} — ${this.esc(g.nombre)}${g.codigo === 'G-28' ? ' · Cooperativa' : ''}${g.planta_nivel && g.planta_nivel !== 'unica' ? ` (${this.esc(g.planta_nivel)})` : ''}</option>`).join('');
+            if (prevGrp === 'SIN_GRUPO' || (prevGrp && this.grupos.some((g) => g.codigo === prevGrp))) {
                 grpFilter.value = prevGrp;
             }
         }
@@ -703,10 +715,15 @@ class PadronManager {
             if (u.calle_original) ubicParts.push(`Calle ${u.calle_original}`);
             if (u.fila_original) ubicParts.push(`Fila ${u.fila_original}`);
             if (u.nivel_planta) ubicParts.push(u.nivel_planta);
+            const sinGrupoNicho = u.categoria_normalizada === 'nicho' && !u.grupo_codigo;
+            const sinGrupoBadge = sinGrupoNicho
+                ? '<div class="padron-cell-sub"><span style="color:#dc2626; font-weight:600;"><i class="fa-solid fa-triangle-exclamation"></i> Sin grupo asignado</span></div>'
+                : '';
             const ubicHtml = ubicParts.length
                 ? `<div class="padron-cell-main">${this.esc(ubicParts.slice(0, 2).join(' · '))}</div>
+                   ${sinGrupoBadge}
                    ${ubicParts.length > 2 ? `<div class="padron-cell-sub">${this.esc(ubicParts.slice(2).join(' · '))}</div>` : ''}`
-                : '<span class="text-muted text-sm">Sin ubicación asignada</span>';
+                : `<span class="text-muted text-sm">Sin ubicación asignada</span>${sinGrupoBadge}`;
 
             const capText = u.capacidad_fisica !== null && u.capacidad_fisica !== undefined
                 ? ` / Cap. ${u.capacidad_fisica}${u.capacidad_verificada ? '' : ' (sin verificar)'}`
@@ -724,10 +741,11 @@ class PadronManager {
             const incBadge = incCount > 0
                 ? `<span class="padron-inc-flag" title="${incCount} inconsistencia(s) ETL asociada(s) — abrir Ficha para ver detalle"><i class="fa-solid fa-triangle-exclamation"></i> ${incCount} inc.</span>`
                 : '';
+            const isAdmin = this.isAdmin();
 
             return `<tr>
                 <td>
-                    <div class="padron-cell-main" style="font-weight:700;">${this.esc(u.numero_original || 'S/N')} ${revBadge}${incBadge}</div>
+                    <div class="padron-cell-main" style="font-weight:700;">${this.esc(this.fmtNum(u.numero_original))} ${revBadge}${incBadge}</div>
                     <div class="padron-cell-sub"><code>${this.esc(u.codigo_interno || '')}</code></div>
                 </td>
                 <td>
@@ -749,6 +767,9 @@ class PadronManager {
                         <button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openUnitDetail('${this.esc(u.unidad_id)}')" title="Abrir ficha completa">
                             <i class="fa-solid fa-eye"></i> Ficha
                         </button>
+                        ${sinGrupoNicho && isAdmin ? `<button type="button" class="btn btn-primary btn-sm" onclick="padronManager.openAssignGroupModal('${this.esc(u.unidad_id)}')" title="Asignar grupo físico a este nicho">
+                            <i class="fa-solid fa-layer-group"></i> Asignar grupo
+                        </button>` : ''}
                         ${writable ? `<button type="button" class="btn btn-secondary btn-sm" onclick="padronManager.openEditUnitModal('${this.esc(u.unidad_id)}')" title="Editar unidad">
                             <i class="fa-solid fa-pen"></i>
                         </button>` : ''}
@@ -973,25 +994,35 @@ class PadronManager {
                 'fa-monument',
                 st.unidades.rows.length,
                 st.unidades.total,
-                st.unidades.rows.map((u) => `
+                st.unidades.rows.map((u) => {
+                    const isNichoSinGrupo = u.categoria_normalizada === 'nicho' && !u.grupo_codigo;
+                    const isCoop = u.grupo_codigo === 'G-28';
+                    return `
                     <div class="search-result-row">
                         <div>
-                            <strong>${this.esc(u.numero_original || 'S/N')}</strong>
+                            <strong>N° ${this.esc(this.fmtNum(u.numero_original))}</strong>
                             ${this._formatCategoriaBadge(u.categoria_normalizada)}
                             ${this._formatVencimientoBadge(u.estado_vencimiento_calculado)}
+                            ${isNichoSinGrupo ? '<span class="tag-status red" style="margin-left:4px;"><i class="fa-solid fa-triangle-exclamation"></i> Sin grupo asignado</span>' : ''}
                             <div class="padron-cell-sub">
                                 <code>${this.esc(u.codigo_interno || '')}</code>
                                 ${u.sector_nombre ? ` · ${this.esc(u.sector_nombre)}` : ''}
-                                ${u.grupo_codigo ? ` · ${this.esc(u.grupo_codigo)}` : ''}
+                                ${u.grupo_codigo ? ` · ${this.esc(u.grupo_codigo)}${isCoop ? ' (Cooperativa)' : ''}` : ''}
                                 ${u.calle_original ? ` · Calle ${this.esc(u.calle_original)}` : ''}
                                 · ${u.fallecidos_activos ?? 0} alojados
                             </div>
                         </div>
-                        <button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openUnitDetail('${this.esc(u.unidad_id)}')">
-                            <i class="fa-solid fa-eye"></i> Ver Ficha
-                        </button>
+                        <div style="display:flex; gap:0.35rem; flex-wrap:wrap; justify-content:flex-end;">
+                            ${isNichoSinGrupo && this.isAdmin() ? `<button type="button" class="btn btn-primary btn-sm" onclick="padronManager.openAssignGroupModal('${this.esc(u.unidad_id)}')">
+                                <i class="fa-solid fa-layer-group"></i> Asignar grupo
+                            </button>` : ''}
+                            <button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openUnitDetail('${this.esc(u.unidad_id)}')">
+                                <i class="fa-solid fa-eye"></i> Ver Ficha
+                            </button>
+                        </div>
                     </div>
-                `).join('')
+                `;
+                }).join('')
             );
         }
 
@@ -1006,7 +1037,7 @@ class PadronManager {
                     const rels = Array.isArray(t.unidades_json) ? t.unidades_json : [];
                     const unitButtons = rels.map((rel) => `
                         <button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openUnitDetail('${this.esc(rel.unidad_id)}')">
-                            <i class="fa-solid fa-arrow-up-right-from-square"></i> ${this.esc(this._formatCategoriaShort(rel.categoria_normalizada))} ${this.esc(rel.numero_original || 'S/N')}${rel.es_vigente ? '' : ' (Hist.)'}
+                            <i class="fa-solid fa-arrow-up-right-from-square"></i> ${this.esc(this._formatCategoriaShort(rel.categoria_normalizada))} ${this.esc(this.fmtNum(rel.numero_original))}${rel.es_vigente ? '' : ' (Hist.)'}
                         </button>
                     `).join('');
 
@@ -1038,7 +1069,7 @@ class PadronManager {
                     const ocus = Array.isArray(f.ocupaciones_json) ? f.ocupaciones_json : [];
                     const unitButtons = ocus.map((o) => `
                         <button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openUnitDetail('${this.esc(o.unidad_id)}')">
-                            <i class="fa-solid fa-location-crosshairs"></i> ${this.esc(this._formatCategoriaShort(o.categoria_normalizada))} ${this.esc(o.numero_original || 'S/N')}${o.activa ? '' : ' (Hist.)'}
+                            <i class="fa-solid fa-location-crosshairs"></i> ${this.esc(this._formatCategoriaShort(o.categoria_normalizada))} ${this.esc(this.fmtNum(o.numero_original))}${o.activa ? '' : ' (Hist.)'}
                         </button>
                     `).join('');
 
@@ -1332,11 +1363,20 @@ class PadronManager {
         const bodyEl = document.getElementById('unidad-detalle-body');
 
         if (titleEl) {
-            titleEl.innerHTML = `<i class="fa-solid fa-monument" style="color:#0284c7;"></i> ${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(u.numero_original || 'S/N')}`;
+            titleEl.innerHTML = `<i class="fa-solid fa-monument" style="color:#0284c7;"></i> ${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(this.fmtNum(u.numero_original))}`;
         }
         if (actionsEl) {
+            const isAdmin = this.isAdmin();
+            const isNicho = u.categoria_normalizada === 'nicho';
+            const hasGrupo = Boolean(u.grupo && u.grupo.id);
+            const groupBtnHtml = (isAdmin && isNicho)
+                ? `<button type="button" id="btn-unit-header-assign-group" class="btn ${hasGrupo ? 'btn-outline' : 'btn-primary'} btn-sm" onclick="padronManager.openAssignGroupModal('${this.esc(u.id)}')" title="${hasGrupo ? 'Editar el grupo físico asignado a este nicho (no altera concesiones perpetuas históricas)' : 'Asignar el grupo físico real de este nicho'}">
+                        <i class="fa-solid ${hasGrupo ? 'fa-pen-to-square' : 'fa-layer-group'}"></i> ${hasGrupo ? 'Editar grupo' : 'Asignar grupo'}
+                   </button>`
+                : '';
             actionsEl.innerHTML = writable
-                ? `<button type="button" class="btn btn-primary btn-sm" onclick="padronManager.openEditUnitModal('${this.esc(u.id)}')">
+                ? `${groupBtnHtml}
+                   <button type="button" class="btn btn-primary btn-sm" onclick="padronManager.openEditUnitModal('${this.esc(u.id)}')">
                         <i class="fa-solid fa-pen"></i> Editar Unidad
                    </button>`
                 : '<span class="tag-status gray">Solo lectura</span>';
@@ -1568,7 +1608,7 @@ class PadronManager {
                         </div>
                         <div class="detail-meta-grid">
                             <div><span>Categoría de unidad:</span> ${this._formatCategoriaBadge(u.categoria_normalizada)}</div>
-                            <div><span>Número de unidad:</span> <strong>${this.esc(u.numero_original || 'S/N')}</strong></div>
+                            <div><span>Número de unidad:</span> <strong>${this.esc(this.fmtNum(u.numero_original))}</strong></div>
                             <div><span>Código identificador:</span> <code>${this.esc(u.codigo_interno || '—')}</code></div>
                             <div><span>Sector:</span> <strong>${this.esc(u.sector?.nombre || 'Sin asignar')}</strong></div>
                             ${grupoHighlightHtml}
@@ -1694,14 +1734,19 @@ class PadronManager {
                             </div>
                         </div>`;
                     } else if (sinConfig) {
+                        const esNichoSinGrupo = u.categoria_normalizada === 'nicho' && !u.grupo_id;
+                        const tituloSinConfig = esNichoSinGrupo ? 'Sin grupo asignado:' : 'Sin normativa configurada:';
+                        const detalleSinConfig = esNichoSinGrupo
+                            ? 'Este nicho no tiene registrado su grupo físico. El administrador debe asignarle el grupo correspondiente antes de otorgar o renovar concesiones temporarias municipales.'
+                            : (norm.mensaje_normativo || 'El grupo asignado no cuenta actualmente con una regla normativa activa en Configuración Normativa.');
                         normBannerHtml = `<div class="norm-banner warn" style="margin-bottom:0.75rem; justify-content:space-between; align-items:center; flex-wrap:wrap;">
                             <div style="display:flex; align-items:flex-start; gap:0.6rem; flex:1; min-width:240px;">
                                 <i class="fa-solid fa-triangle-exclamation" style="color:#dc2626;"></i>
                                 <div>
-                                    <strong>Sin configuración normativa activa:</strong> ${this.esc(norm.mensaje_normativo || 'El administrador debe asignar el grupo físico del nicho antes de otorgar o renovar concesiones ordinarias.')}
+                                    <strong>${tituloSinConfig}</strong> ${this.esc(detalleSinConfig)}
                                 </div>
                             </div>
-                            ${u.categoria_normalizada === 'nicho' && this.isAdmin() ? `<button type="button" class="btn btn-primary btn-sm" onclick="padronManager.openAssignGroupModal('${this.esc(u.id)}')">
+                            ${esNichoSinGrupo && this.isAdmin() ? `<button type="button" class="btn btn-primary btn-sm" onclick="padronManager.openAssignGroupModal('${this.esc(u.id)}')">
                                 <i class="fa-solid fa-layer-group"></i> Asignar grupo ahora
                             </button>` : ''}
                         </div>`;
@@ -1799,8 +1844,17 @@ class PadronManager {
         if (grpSel) grpSel.disabled = false;
         const grpNote = document.getElementById('uform-grupo-readonly-note');
         if (grpNote) grpNote.classList.add('hidden');
+        const grpBtn = document.getElementById('uform-btn-open-assign-group');
+        if (grpBtn) grpBtn.classList.add('hidden');
 
         window.ui?.openModal('modal-unidad-form');
+    }
+
+    openAssignGroupFromEditForm() {
+        const uid = this._editingUnidadId;
+        if (!uid) return;
+        window.ui?.closeModal('modal-unidad-form');
+        this.openAssignGroupModal(uid);
     }
 
     async openEditUnitModal(unidadId) {
@@ -1818,7 +1872,7 @@ class PadronManager {
 
             this._editingUnidadId = u.id;
             const title = document.getElementById('unidad-form-title');
-            if (title) title.innerHTML = `<i class="fa-solid fa-pen"></i> Editar Unidad N° ${this.esc(u.numero_original || 'S/N')}`;
+            if (title) title.innerHTML = `<i class="fa-solid fa-pen"></i> Editar ${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(this.fmtNum(u.numero_original))}`;
 
             const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ''; };
             setVal('uform-numero-original', u.numero_original);
@@ -1843,6 +1897,17 @@ class PadronManager {
             if (grpSel) grpSel.disabled = true;
             const grpNote = document.getElementById('uform-grupo-readonly-note');
             if (grpNote) grpNote.classList.remove('hidden');
+            const grpBtn = document.getElementById('uform-btn-open-assign-group');
+            if (grpBtn) {
+                if (this.isAdmin() && u.categoria_normalizada === 'nicho') {
+                    grpBtn.classList.remove('hidden');
+                    grpBtn.innerHTML = u.grupo_id
+                        ? '<i class="fa-solid fa-pen-to-square"></i> Abrir Editar grupo'
+                        : '<i class="fa-solid fa-layer-group"></i> Abrir Asignar grupo';
+                } else {
+                    grpBtn.classList.add('hidden');
+                }
+            }
 
             window.ui?.openModal('modal-unidad-form');
         } catch (err) {
@@ -2348,7 +2413,7 @@ class PadronManager {
             const titleEl = document.getElementById('agrup-modal-title');
             if (titleEl) {
                 const actionTxt = u.grupo ? 'Editar Grupo de' : 'Asignar Grupo a';
-                titleEl.innerHTML = `<i class="fa-solid fa-layer-group" style="color:#0284c7;"></i> ${actionTxt} Nicho N° ${this.esc(u.numero_original || 'S/N')}`;
+                titleEl.innerHTML = `<i class="fa-solid fa-layer-group" style="color:#0284c7;"></i> ${actionTxt} Nicho N° ${this.esc(this.fmtNum(u.numero_original))}`;
             }
 
             const summaryEl = document.getElementById('agrup-unit-summary');
@@ -2358,13 +2423,13 @@ class PadronManager {
                     : `<strong style="color:#dc2626;">Sin grupo asignado</strong>${u.grupo_original ? ` <small class="text-muted">(planilla: ${this.esc(u.grupo_original)})</small>` : ''}`;
                 const encActualTxt = normActual && normActual.configurada
                     ? `${this.esc(normActual.etiqueta_publica || normActual.regimen_normativo)} (${this.esc(this._formatPeriodosTxt(normActual.periodos_autorizados_anios))})`
-                    : '<span style="color:#dc2626;">Sin configuración normativa activa</span>';
+                    : (u.grupo ? '<span style="color:#dc2626;">Sin normativa configurada</span>' : '<span style="color:#dc2626;">Sin grupo asignado</span>');
                 const concHistTxt = concActual
                     ? `${this.esc(this._formatRegimenHistLabel(concActual.regimen_normalizado))}${concActual.fecha_vencimiento ? ` · Vence ${this.esc(this._formatDate(concActual.fecha_vencimiento))}` : ''}`
                     : 'Sin concesión registrada';
                 summaryEl.innerHTML = `
                     <div class="detail-meta-grid">
-                        <div><span>Unidad funeraria:</span> <strong>Nicho N° ${this.esc(u.numero_original || 'S/N')}</strong> <code>${this.esc(u.codigo_interno || '—')}</code></div>
+                        <div><span>Unidad funeraria:</span> <strong>Nicho N° ${this.esc(this.fmtNum(u.numero_original))}</strong> <code>${this.esc(u.codigo_interno || '—')}</code></div>
                         <div><span>Sector:</span> <strong>${this.esc(u.sector?.nombre || 'Galerías de Nicheras')}</strong></div>
                         <div><span>Grupo actual:</span> ${grpActualTxt}</div>
                         <div><span>Encuadre normativo actual:</span> ${encActualTxt}</div>
@@ -2581,7 +2646,7 @@ class PadronManager {
             confirmBox.innerHTML = `
                 <div style="font-weight:700; color:var(--primary);"><i class="fa-solid fa-clipboard-check"></i> Confirmación explícita requerida antes de guardar</div>
                 <div class="agrup-confirm-grid">
-                    <div><span class="text-muted">Unidad funeraria:</span> <strong>Nicho N° ${this.esc(u.numero_original || 'S/N')}</strong> <code>${this.esc(u.codigo_interno || '')}</code></div>
+                    <div><span class="text-muted">Unidad funeraria:</span> <strong>Nicho N° ${this.esc(this.fmtNum(u.numero_original))}</strong> <code>${this.esc(u.codigo_interno || '')}</code></div>
                     <div><span class="text-muted">Sector:</span> <strong>${this.esc(u.sector?.nombre || newGrp.sector_nombre || 'Galerías de Nicheras')}</strong></div>
                     <div><span class="text-muted">Grupo anterior:</span> <strong>${this.esc(u.grupo ? `${u.grupo.codigo} (${u.grupo.nombre})` : 'Sin grupo asignado')}</strong></div>
                     <div><span class="text-muted">Nuevo grupo:</span> <strong>${this.esc(newGrp.codigo)} (${this.esc(newGrp.nombre)})</strong></div>
@@ -2619,7 +2684,7 @@ class PadronManager {
             const info = res.data || {};
             const warns = Array.isArray(info.advertencias) ? info.advertencias : [];
             window.ui?.showNotification(
-                `Grupo ${info.grupo_nuevo_codigo || ''} asignado correctamente a la unidad N° ${info.numero_original || ''} (operación auditada).`,
+                `Grupo ${info.grupo_nuevo_codigo || ''} asignado correctamente a la unidad N° ${this.fmtNum(info.numero_original)} (operación auditada).`,
                 warns.length ? 'warning' : 'success'
             );
             window.ui?.closeModal('modal-asignar-grupo');

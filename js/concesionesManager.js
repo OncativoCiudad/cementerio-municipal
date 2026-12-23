@@ -88,6 +88,13 @@ class ConcesionesManager {
             .replace(/'/g, '&#39;');
     }
 
+    fmtNum(val) {
+        if (window.ui && typeof window.ui.formatUnitNumber === 'function') {
+            return window.ui.formatUnitNumber(val);
+        }
+        return val || 'S/N';
+    }
+
     canWrite() {
         return Boolean(window.auth && window.auth.canWrite());
     }
@@ -184,9 +191,11 @@ class ConcesionesManager {
             temporario_municipal: 'Temporario municipal (Ord. 2699/25)',
             perpetuo: 'Régimen perpetuo',
             cooperativa_no_municipal: 'Cooperativa — No sujeto a alquiler municipal',
-            sin_configuracion: 'Sin configuración normativa'
+            sin_grupo: 'Sin grupo asignado',
+            sin_normativa_configurada: 'Sin normativa configurada',
+            sin_configuracion: 'Sin normativa configurada'
         };
-        return map[regNorm] || regNorm || 'Sin configuración';
+        return map[regNorm] || regNorm || 'Sin normativa configurada';
     }
 
     _formatPeriodosAutorizados(arr) {
@@ -524,8 +533,12 @@ class ConcesionesManager {
         if (grpEl) {
             const prev = this.state.grupoCodigo || grpEl.value || '';
             grpEl.innerHTML = '<option value="">Todos los grupos (G-01..G-30)</option>' +
-                this.grupos.map((g) => `<option value="${this.esc(g.codigo)}">${this.esc(g.codigo)} — ${this.esc(g.nombre)}</option>`).join('');
-            if (prev && this.grupos.some((g) => g.codigo === prev)) grpEl.value = prev;
+                '<option value="SIN_GRUPO">Sin grupo asignado (Nichos sin grupo)</option>' +
+                this.grupos.map((g) => {
+                    const extra = g.codigo === 'G-28' ? ' · Cooperativa' : '';
+                    return `<option value="${this.esc(g.codigo)}">${this.esc(g.codigo)} — ${this.esc(g.nombre)}${extra}</option>`;
+                }).join('');
+            if (prev === 'SIN_GRUPO' || (prev && this.grupos.some((g) => g.codigo === prev))) grpEl.value = prev;
         }
     }
 
@@ -605,7 +618,7 @@ class ConcesionesManager {
 
             <!-- Fila 1: Total de concesiones registradas + partición disjunta de 7 rubros (0 duplicaciones) -->
             <div class="conc-kpi-grid">
-                ${card('total', 'Total Registradas', totalReg, 'Concesiones no finalizadas', '#0284c7', !st.estado && !st.ventanaDias && !st.regimen && !st.regimenNormativo && !st.soloRevision, "concesionesManager.applyQuickPreset('total')")}
+                ${card('total', 'Total Registradas', totalReg, 'Concesiones no finalizadas', '#0284c7', !st.estado && !st.ventanaDias && !st.regimen && !st.regimenNormativo && !st.soloRevision && !st.categoria && !st.sectorCodigo && !st.grupoCodigo, "concesionesManager.applyQuickPreset('total')")}
                 ${card('vigente', 'Temporarias Vigentes', s.temporales_vigentes, 'Alquiler municipal (> 30d)', '#10b981', st.estado === 'vigente' && !st.ventanaDias, "concesionesManager.applyQuickPreset('vigente')")}
                 ${card('proximo_vencer', 'Próximas a Vencer', s.proximas_vencer_30d, 'Alquiler municipal (≤ 30d)', '#f59e0b', st.estado === 'proximo_vencer' || st.ventanaDias === '30', "concesionesManager.applyQuickPreset('proximo_vencer')")}
                 ${card('vencido', 'Temporarias Vencidas', s.vencidas, 'Excluye perpetuas y G-28', '#ef4444', st.estado === 'vencido', "concesionesManager.applyQuickPreset('vencido')")}
@@ -635,11 +648,12 @@ class ConcesionesManager {
                 <button type="button" class="conc-pill-btn ${st.soloRevision ? 'active' : ''}" onclick="concesionesManager.applyQuickPreset('revision')">
                     Requieren revisión: <strong>${fmt(s.requiere_revision)}</strong>
                 </button>
-                ${Number(s.sin_configuracion_normativa || 0) > 0 ? `
-                    <button type="button" class="conc-pill-btn ${st.regimenNormativo === 'sin_configuracion' ? 'active' : ''}" onclick="concesionesManager.applyQuickPreset('sin_configuracion')" title="Nichos sin grupo físico asignado o sin regla normativa activa — ingresá a su ficha para asignar el grupo">
-                        Sin grupo / regla normativa: <strong>${fmt(s.sin_configuracion_normativa)}</strong>
-                    </button>
-                ` : ''}
+                <button type="button" id="conc-pill-sin-grupo" class="conc-pill-btn ${(st.regimenNormativo === 'sin_grupo' || st.grupoCodigo === 'SIN_GRUPO') ? 'active' : ''}" onclick="concesionesManager.applyQuickPreset('sin_grupo')" title="Nichos que todavía no tienen registrado su grupo físico — ingresá a su ficha para asignar el grupo correspondiente">
+                    Sin grupo asignado: <strong>${fmt(s.sin_grupo_asignado)}</strong>
+                </button>
+                <button type="button" id="conc-pill-sin-normativa" class="conc-pill-btn ${(st.regimenNormativo === 'sin_normativa_configurada' || st.regimenNormativo === 'sin_configuracion') ? 'active' : ''}" onclick="concesionesManager.applyQuickPreset('sin_normativa_configurada')" title="Grupos existentes o categorías que no cuentan con una regla normativa activa en Configuración Normativa (excluye nichos sin grupo y excluye Grupo 28 Cooperativa)">
+                    Sin normativa configurada: <strong>${fmt(s.sin_configuracion_normativa)}</strong>
+                </button>
                 <button type="button" class="conc-pill-btn ${st.estado === 'finalizado' ? 'active' : ''}" onclick="concesionesManager.applyQuickPreset('finalizado')">
                     Finalizadas: <strong>${fmt(s.total_finalizadas_historicas)}</strong>
                 </button>
@@ -662,17 +676,25 @@ class ConcesionesManager {
         this.state.ventanaDias = '';
         this.state.regimen = '';
         this.state.regimenNormativo = '';
+        this.state.categoria = '';
+        this.state.sectorCodigo = '';
+        this.state.grupoCodigo = '';
         this.state.soloRevision = false;
         this.state.incluirHistoricas = false;
         this.state.anio = '';
         this.state.mes = '';
         this.state.fechaDesde = '';
         this.state.fechaHasta = '';
+        if (preset === 'total') {
+            this.state.search = '';
+            setVal('concesiones-search-input', '');
+        }
         this.state.page = 1;
 
         [
             'concesiones-filter-estado', 'concesiones-filter-ventana',
             'concesiones-filter-regimen', 'concesiones-filter-regimen-normativo',
+            'concesiones-filter-categoria', 'concesiones-filter-sector', 'concesiones-filter-grupo',
             'concesiones-filter-anio', 'concesiones-filter-mes',
             'concesiones-filter-desde', 'concesiones-filter-hasta'
         ].forEach((id) => setVal(id, ''));
@@ -696,9 +718,12 @@ class ConcesionesManager {
         } else if (preset === 'regimen_ambiguo') {
             this.state.regimen = 'desconocido_ambiguo';
             setVal('concesiones-filter-regimen', 'desconocido_ambiguo');
-        } else if (preset === 'sin_configuracion') {
-            this.state.regimenNormativo = 'sin_configuracion';
-            setVal('concesiones-filter-regimen-normativo', 'sin_configuracion');
+        } else if (preset === 'sin_grupo') {
+            this.state.regimenNormativo = 'sin_grupo';
+            setVal('concesiones-filter-regimen-normativo', 'sin_grupo');
+        } else if (preset === 'sin_normativa_configurada' || preset === 'sin_configuracion') {
+            this.state.regimenNormativo = 'sin_normativa_configurada';
+            setVal('concesiones-filter-regimen-normativo', 'sin_normativa_configurada');
         } else if (preset === 'revision') {
             this.state.soloRevision = true;
             if (revEl) revEl.checked = true;
@@ -768,7 +793,12 @@ class ConcesionesManager {
             const sec = this.sectores.find((x) => x.codigo === s.sectorCodigo);
             list.push({ key: 'sectorCodigo', label: `Sector: ${sec ? sec.nombre : s.sectorCodigo}` });
         }
-        if (s.grupoCodigo) list.push({ key: 'grupoCodigo', label: `Grupo: ${s.grupoCodigo}` });
+        if (s.grupoCodigo) {
+            const grpLabel = s.grupoCodigo === 'SIN_GRUPO'
+                ? 'Sin grupo asignado'
+                : (s.grupoCodigo === 'G-28' ? 'G-28 (Cooperativa)' : s.grupoCodigo);
+            list.push({ key: 'grupoCodigo', label: `Grupo: ${grpLabel}` });
+        }
         if (s.soloRevision) list.push({ key: 'soloRevision', label: 'Solo requiere revisión' });
         if (s.incluirHistoricas) list.push({ key: 'incluirHistoricas', label: 'Incluye finalizadas' });
         const cleanSearch = window.supabaseGateway ? window.supabaseGateway.sanitizeFilterValue(s.search) : s.search;
@@ -1001,23 +1031,26 @@ class ConcesionesManager {
                     <div class="padron-cell-sub">${this.esc(diasTxt)}${c.periodo_anios ? ` · ${c.periodo_anios} años` : (c.plazo_descripcion ? ` · ${this.esc(c.plazo_descripcion)}` : '')}</div>`;
             }
 
+            const esSinGrupo = Boolean(c.sin_grupo_asignado || (c.categoria_normalizada === 'nicho' && !c.grupo_codigo));
             const normSub = esCoop
                 ? 'Cooperativa (no municipal)'
-                : (c.sin_configuracion_normativa
-                    ? '<span style="color:#dc2626;">Sin config. normativa</span>'
-                    : (Array.isArray(c.periodos_autorizados_anios) && c.periodos_autorizados_anios.length
-                        ? `Autorizado: ${this.esc(this._formatPeriodosAutorizados(c.periodos_autorizados_anios))}`
-                        : (c.regimen_normativo === 'perpetuo' ? 'Categoría perpetua' : '')));
+                : (esSinGrupo
+                    ? '<span style="color:#dc2626; font-weight:600;"><i class="fa-solid fa-triangle-exclamation"></i> Sin grupo asignado</span>'
+                    : (c.sin_configuracion_normativa
+                        ? '<span style="color:#dc2626;">Sin normativa configurada</span>'
+                        : (Array.isArray(c.periodos_autorizados_anios) && c.periodos_autorizados_anios.length
+                            ? `Autorizado: ${this.esc(this._formatPeriodosAutorizados(c.periodos_autorizados_anios))}`
+                            : (c.regimen_normativo === 'perpetuo' ? 'Categoría perpetua' : ''))));
 
-            const canRenewThis = writable && Boolean(c.permite_renovacion) && !esCoop && c.es_vigente && est !== 'finalizado' && c.regimen_normalizado !== 'perpetuo';
-            const needsGroupAssign = Boolean(c.sin_configuracion_normativa) && c.categoria_normalizada === 'nicho';
+            const canRenewThis = writable && Boolean(c.permite_renovacion) && !esCoop && !esSinGrupo && c.es_vigente && est !== 'finalizado' && c.regimen_normalizado !== 'perpetuo';
+            const needsGroupAssign = esSinGrupo;
             const isAdmin = this.isAdmin();
 
             return `<tr>
                 <td>
                     <div class="padron-cell-main">
                         <button type="button" class="btn-link-inline" onclick="padronManager.openUnitDetail('${this.esc(c.unidad_id)}')" title="Abrir ficha de la unidad funeraria">
-                            <strong>${this.esc(this._formatCategoriaShort(c.categoria_normalizada))} N° ${this.esc(c.numero_original || 'S/N')}</strong>
+                            <strong>${this.esc(this._formatCategoriaShort(c.categoria_normalizada))} N° ${this.esc(this.fmtNum(c.numero_original))}</strong>
                             <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.72rem; margin-left:4px;"></i>
                         </button>
                     </div>
@@ -1443,7 +1476,7 @@ class ConcesionesManager {
         const actionsEl = document.getElementById('concesion-detalle-header-actions');
         const bodyEl = document.getElementById('concesion-detalle-body');
 
-        const unitTitle = `${this._formatCategoriaShort(u.categoria_normalizada)} N° ${u.numero_original || 'S/N'}`;
+        const unitTitle = `${this._formatCategoriaShort(u.categoria_normalizada)} N° ${this.fmtNum(u.numero_original)}`;
         if (titleEl) {
             titleEl.innerHTML = `<i class="fa-solid fa-file-contract" style="color:#f97316;"></i> Concesión — ${this.esc(unitTitle)}`;
         }
@@ -1524,11 +1557,21 @@ class ConcesionesManager {
                 </div>
             </div>`;
         } else if (sinConfig) {
-            normBannerHtml = `<div class="norm-banner warn" style="margin-bottom:0.85rem;">
-                <i class="fa-solid fa-triangle-exclamation" style="color:#dc2626;"></i>
-                <div>
-                    <strong>Sin configuración normativa activa:</strong> ${this.esc(norm.mensaje_normativo || 'El administrador debe asignar grupo/configuración antes de operar.')}
+            const esNichoSinGrupo = u.categoria_normalizada === 'nicho' && !u.grupo;
+            const tituloWarn = esNichoSinGrupo ? 'Sin grupo asignado:' : 'Sin normativa configurada:';
+            const msgWarn = esNichoSinGrupo
+                ? 'Este nicho no tiene registrado su grupo físico. El administrador debe asignarle el grupo correspondiente en la Ficha de Unidad para habilitar alquileres o renovaciones municipales.'
+                : (norm.mensaje_normativo || 'El grupo asignado no posee actualmente una regla normativa activa en Configuración Normativa.');
+            normBannerHtml = `<div class="norm-banner warn" style="margin-bottom:0.85rem; justify-content:space-between; align-items:center; flex-wrap:wrap;">
+                <div style="display:flex; align-items:flex-start; gap:0.6rem; flex:1; min-width:240px;">
+                    <i class="fa-solid fa-triangle-exclamation" style="color:#dc2626;"></i>
+                    <div>
+                        <strong>${tituloWarn}</strong> ${this.esc(msgWarn)}
+                    </div>
                 </div>
+                ${esNichoSinGrupo && isAdmin && u.id ? `<button type="button" class="btn btn-primary btn-sm" onclick="padronManager.openAssignGroupModal('${this.esc(u.id)}')">
+                    <i class="fa-solid fa-layer-group"></i> Asignar grupo
+                </button>` : ''}
             </div>`;
         } else if (esPerpNorm) {
             normBannerHtml = `<div class="norm-banner perp" style="margin-bottom:0.85rem;">
@@ -2042,10 +2085,10 @@ class ConcesionesManager {
                     : `<span class="tag-status ${hasVig ? 'red' : 'green'}" style="font-size:0.7rem;">${hasVig ? 'Ya posee concesión vigente' : 'Sin concesión vigente'}</span>`;
                 return `<button type="button" class="unit-pick-item" ${hasVig && !isCoop ? 'disabled' : ''} onclick="concesionesManager.selectUnitForConcesion('${this.esc(u.unidad_id)}')">
                     <div style="display:flex; justify-content:space-between; width:100%; gap:0.5rem; flex-wrap:wrap;">
-                        <span><strong>${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(u.numero_original || 'S/N')}</strong> <code>${this.esc(u.codigo_interno || '')}</code></span>
+                        <span><strong>${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(this.fmtNum(u.numero_original))}</strong> <code>${this.esc(u.codigo_interno || '')}</code></span>
                         ${statusTag}
                     </div>
-                    <div class="padron-cell-sub">${this.esc(u.sector_nombre || 'Sin sector')}${u.grupo_codigo ? ` · ${this.esc(u.grupo_codigo)}` : ''}</div>
+                    <div class="padron-cell-sub">${this.esc(u.sector_nombre || 'Sin sector')}${u.grupo_codigo ? ` · ${this.esc(u.grupo_codigo)}` : (u.categoria_normalizada === 'nicho' ? ' · Sin grupo asignado' : '')}</div>
                 </button>`;
             }).join('');
         } catch (err) {
@@ -2083,9 +2126,9 @@ class ConcesionesManager {
             if (boxEl) {
                 boxEl.innerHTML = `<div class="detail-subcard" style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
                     <div>
-                        <strong>${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(u.numero_original || 'S/N')}</strong>
+                        <strong>${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(this.fmtNum(u.numero_original))}</strong>
                         <code>${this.esc(u.codigo_interno || '')}</code>
-                        <div class="padron-cell-sub">${this.esc(u.sector?.nombre || 'Sin sector')}${u.grupo?.codigo ? ` · ${this.esc(u.grupo.codigo)} (${this.esc(u.grupo.nombre || '')})` : ' · Sin grupo asignado'}</div>
+                        <div class="padron-cell-sub">${this.esc(u.sector?.nombre || 'Sin sector')}${u.grupo?.codigo ? ` · ${this.esc(u.grupo.codigo)} (${this.esc(u.grupo.nombre || '')})` : (u.categoria_normalizada === 'nicho' ? ' · Sin grupo asignado' : '')}</div>
                     </div>
                     <button type="button" class="btn btn-outline btn-sm" onclick="concesionesManager.clearPickedUnit()">Cambiar</button>
                 </div>`;
@@ -2389,7 +2432,7 @@ class ConcesionesManager {
             <div class="mov-preview-grid" style="margin-bottom:0.85rem;">
                 <div class="mov-preview-card">
                     <div class="mov-preview-label">CONCESIÓN ANTERIOR (SE CONSERVA EN HISTORIAL)</div>
-                    <strong>${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(u.numero_original || 'S/N')}</strong> · <code>${this.esc(grupoStr)}</code>
+                    <strong>${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(this.fmtNum(u.numero_original))}</strong> · <code>${this.esc(grupoStr)}</code>
                     <div class="padron-cell-sub"><strong>Titular(es):</strong> ${this.esc(ctx.titularesTexto)}</div>
                     <div class="padron-cell-sub"><strong>Régimen:</strong> ${this.esc(this._formatRegimen(c.regimen_normalizado))} · <strong>Estado actual:</strong> ${this.esc(this._formatEstado(ctx.estadoActual))}</div>
                     <div class="padron-cell-sub"><strong>Inicio anterior:</strong> ${this.esc(c.fecha_inicio ? this._formatDate(c.fecha_inicio) : 'No informado')} · <strong>Venc. anterior:</strong> ${c.fecha_vencimiento ? this.esc(this._formatDate(c.fecha_vencimiento)) : (c.fecha_vencimiento_original ? `Inválido (${this.esc(c.fecha_vencimiento_original)})` : 'Sin fecha')}</div>
@@ -2465,7 +2508,7 @@ class ConcesionesManager {
                     <i class="fa-solid fa-shield-halved"></i> Vista previa y confirmación obligatoria antes de guardar
                 </div>
                 <div class="detail-meta-grid" style="font-size:0.83rem;">
-                    <div><span>Unidad funeraria:</span> <strong>${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(u.numero_original || 'S/N')}</strong></div>
+                    <div><span>Unidad funeraria:</span> <strong>${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(this.fmtNum(u.numero_original))}</strong></div>
                     <div><span>Grupo:</span> <strong>${this.esc(grupoStr)}</strong></div>
                     <div style="grid-column:1/-1;"><span>Titular(es):</span> ${this.esc(ctx.titularesTexto)}</div>
                     <div><span>Período anterior:</span> ${this.esc(c.periodo_anios ? `${c.periodo_anios} años` : (c.plazo_descripcion || 'Dato histórico'))}</div>
@@ -2568,7 +2611,7 @@ class ConcesionesManager {
             const sumEl = document.getElementById('cadm-summary-box');
             if (sumEl) {
                 sumEl.innerHTML = `
-                    <strong>${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(u.numero_original || 'S/N')}</strong>
+                    <strong>${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(this.fmtNum(u.numero_original))}</strong>
                     <code>${this.esc(u.codigo_interno || '')}</code> · ${this.esc(u.sector?.nombre || 'Sin sector')}${u.grupo?.codigo ? ` · ${this.esc(u.grupo.codigo)}` : ''}
                     <div class="padron-cell-sub" style="margin-top:4px;">
                         Régimen actual: <strong>${this.esc(this._formatRegimen(c.regimen_normalizado))}</strong> ·

@@ -14,7 +14,7 @@
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="css/styles.css?v=4.4.2">
+    <link rel="stylesheet" href="css/styles.css?v=4.4.3">
 </head>
 <body>
     <!-- PANTALLA DE INICIO DE SESIÓN SEGURA (SUPABASE AUTH — SIN REGISTRO PÚBLICO) -->
@@ -575,8 +575,9 @@
                                 <option value="">Todos los encuadres normativos</option>
                                 <option value="temporario_municipal">Temporario municipal (Nichos)</option>
                                 <option value="perpetuo">Régimen perpetuo (Panteón/Nichera/Túmulo)</option>
-                                <option value="cooperativa_no_municipal">Cooperativa — No sujeto a alquiler municipal</option>
-                                <option value="sin_configuracion">Sin configuración normativa (revisar)</option>
+                                <option value="cooperativa_no_municipal">Cooperativa — No sujeto a alquiler municipal (G-28)</option>
+                                <option value="sin_grupo">Sin grupo asignado (Nichos sin grupo físico)</option>
+                                <option value="sin_normativa_configurada">Sin normativa configurada (Grupos sin regla activa)</option>
                             </select>
 
                             <select id="concesiones-filter-ventana" class="form-control" title="Filtro operativo por ventana de vencimiento (excluye perpetuas y Grupo 28)">
@@ -820,6 +821,9 @@
                             <select id="uform-grupo-id" class="form-control"></select>
                             <small id="uform-grupo-readonly-note" class="text-muted hidden" style="display:block; margin-top:4px; font-size:0.78rem;">
                                 Para asignar o corregir el grupo físico de un nicho existente, utilizá <strong>Asignar / Editar grupo</strong> desde la Ficha de Unidad Funeraria (exclusivo Administrador, con vista previa normativa y auditoría).
+                                <button type="button" id="uform-btn-open-assign-group" class="btn-link-inline hidden" style="margin-left:6px; font-weight:600;" onclick="padronManager.openAssignGroupFromEditForm()">
+                                    <i class="fa-solid fa-layer-group"></i> Abrir Asignar / Editar grupo
+                                </button>
                             </small>
                         </div>
                         <div class="form-group">
@@ -1873,13 +1877,13 @@
 
     <!-- SDK Oficial de Supabase v2 (sin claves privilegiadas, sin Google Sheets ni GViz) -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-    <script src="js/supabaseConfig.js?v=4.4.2"></script>
-    <script src="js/supabaseClient.js?v=4.4.2"></script>
-    <script src="js/storageService.js?v=4.4.2"></script>
-    <script src="js/auth.js?v=4.4.2"></script>
-    <script src="js/padronManager.js?v=4.4.2"></script>
-    <script src="js/fallecidosManager.js?v=4.4.2"></script>
-    <script src="js/concesionesManager.js?v=4.4.2"></script>
-    <script src="js/app.js?v=4.4.2"></script>
+    <script src="js/supabaseConfig.js?v=4.4.3"></script>
+    <script src="js/supabaseClient.js?v=4.4.3"></script>
+    <script src="js/storageService.js?v=4.4.3"></script>
+    <script src="js/auth.js?v=4.4.3"></script>
+    <script src="js/padronManager.js?v=4.4.3"></script>
+    <script src="js/fallecidosManager.js?v=4.4.3"></script>
+    <script src="js/concesionesManager.js?v=4.4.3"></script>
+    <script src="js/app.js?v=4.4.3"></script>
 </body>
 </html>

@@ -259,6 +259,22 @@ class AppUI {
             .replace(/'/g, '&#39;');
     }
 
+    /**
+     * Formateo visual determinístico de numeración a 4 dígitos conservando sufijos
+     * alfabéticos (ej.: '1' -> '0001', '10' -> '0010', '618B' -> '0618B', '158 A' -> '0158 A').
+     * Solo afecta presentación visual; nunca modifica numero_original en PostgreSQL.
+     */
+    formatUnitNumber(raw) {
+        if (raw === null || raw === undefined) return 'S/N';
+        const s = String(raw).trim();
+        if (!s || s.toUpperCase() === 'S/N') return 'S/N';
+        const m = s.match(/^(\d+)(\s*[A-Za-z].*)?$/);
+        if (!m) return s;
+        const digits = m[1];
+        const suffix = m[2] || '';
+        return `${digits.padStart(4, '0')}${suffix}`;
+    }
+
     setupTabNavigation() {
         const navItems = document.querySelectorAll('.nav-item[data-tab]');
         navItems.forEach((item) => {

@@ -33,7 +33,11 @@ Esta carpeta contiene los scripts SQL diseñados en la **Etapa 2** para migrar p
    - Nueva RPC `listar_grupos_con_normativa()` (`SECURITY INVOKER`): devuelve los grupos reales de `grupos_galerias` ordenados numéricamente (`G-01`..`G-30`, contemplando futuros `G-27B` y `G-29B`) con su encuadre normativo activo.
    - Nueva RPC `asignar_grupo_unidad(p_unidad_id, p_nuevo_grupo_id, p_motivo)` (`SECURITY INVOKER`, exclusiva para `administrador`): valida categoría `nicho`, grupo activo, compatibilidad de sector, motivo obligatorio y no duplicación de ubicación; actualiza únicamente `grupo_id` y `updated_by` sin tocar titulares, fallecidos, ocupaciones, fotos ni concesiones históricas; informa advertencias administrativas y audita con motivo vía `app.audit_context`.
    - Trigger anti-bypass `trg_validar_cambio_grupo_unidad` sobre `unidades_funerarias` que impide cambiar `grupo_id` desde escrituras directas en tabla o por roles distintos de `administrador`.
-9. [`seed_test.sql`](seed_test.sql): Datos **100 % ficticios y anonimizados** para pruebas locales y validación automática. **No ejecutar nunca en producción.**
+9. [`etapa_4_4_3_filtros_y_numeracion.sql`](etapa_4_4_3_filtros_y_numeracion.sql): Filtros administrativos diferenciados y búsqueda numérica exacta (**Etapa 4.4.3**):
+   - Utilidades puras `normalizar_numero_busqueda`, `es_busqueda_numero_unidad` y `clave_orden_numero_unidad` para búsquedas exactas con o sin ceros iniciales (`0001`/`1`, `0010`/`10`, `0618B`/`618B`, `0158A`/`158 A`) y ordenamiento numérico real sin modificar `numero_original`.
+   - Separación explícita en `obtener_resumen_concesiones_ar` y `buscar_concesiones_unaccent` entre `sin_grupo_asignado` (`21` nichos con `grupo_id IS NULL`) y `sin_configuracion_normativa` (`0` actualmente; solo grupos existentes o categorías sin regla activa, excluyendo siempre G-28 Cooperativa).
+   - Soporte del filtro de grupo `'SIN_GRUPO'` en `buscar_unidades_unaccent`, `buscar_titulares_filtrados_unaccent`, `buscar_fallecidos_filtrados_unaccent`, `buscar_concesiones_unaccent` y `buscar_padron_fallecidos_unaccent`.
+10. [`seed_test.sql`](seed_test.sql): Datos **100 % ficticios y anonimizados** para pruebas locales y validación automática. **No ejecutar nunca en producción.**
 
 ## Orden de ejecución en Supabase (SQL Editor o Supabase CLI)
 
@@ -65,7 +69,10 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_4_1_normativa.sql
 # 8. Aplicar corrección de Configuración Normativa y asignación de grupos de Etapa 4.4.2
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_4_2_normativa_y_grupos.sql
 
-# 9. (SOLO EN ENTORNOS DE PRUEBA / LOCAL) Cargar datos ficticios
+# 9. Aplicar diferenciación de filtros y búsqueda numérica exacta de Etapa 4.4.3
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_4_3_filtros_y_numeracion.sql
+
+# 10. (SOLO EN ENTORNOS DE PRUEBA / LOCAL) Cargar datos ficticios
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/seed_test.sql
 ```
 

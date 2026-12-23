@@ -74,6 +74,13 @@ class FallecidosManager {
             .replace(/'/g, '&#39;');
     }
 
+    fmtNum(val) {
+        if (window.ui && typeof window.ui.formatUnitNumber === 'function') {
+            return window.ui.formatUnitNumber(val);
+        }
+        return val || 'S/N';
+    }
+
     canWrite() {
         return Boolean(window.auth && window.auth.canWrite());
     }
@@ -174,7 +181,10 @@ class FallecidosManager {
             list.push({ key: 'sectorCodigo', label: `Sector: ${sec ? sec.nombre : this.state.sectorCodigo}` });
         }
         if (this.state.grupoCodigo) {
-            list.push({ key: 'grupoCodigo', label: `Grupo: ${this.state.grupoCodigo}` });
+            const grpLabel = this.state.grupoCodigo === 'SIN_GRUPO'
+                ? 'Sin grupo asignado'
+                : (this.state.grupoCodigo === 'G-28' ? 'G-28 (Cooperativa)' : this.state.grupoCodigo);
+            list.push({ key: 'grupoCodigo', label: `Grupo: ${grpLabel}` });
         }
         if (this.state.categoria) {
             list.push({ key: 'categoria', label: `Unidad: ${this._formatCategoriaShort(this.state.categoria)}` });
@@ -459,21 +469,29 @@ class FallecidosManager {
         }
 
         const grupoOptsHtml = '<option value="">Todos los grupos (G-01..G-30)</option>' +
-            this.grupos.map((g) => `<option value="${this.esc(g.codigo)}">${this.esc(g.codigo)} — ${this.esc(g.nombre)}</option>`).join('');
+            '<option value="SIN_GRUPO">Sin grupo asignado (Nichos sin grupo)</option>' +
+            this.grupos.map((g) => {
+                const extra = g.codigo === 'G-28' ? ' · Cooperativa' : '';
+                return `<option value="${this.esc(g.codigo)}">${this.esc(g.codigo)} — ${this.esc(g.nombre)}${extra}</option>`;
+            }).join('');
 
         const grpEl = document.getElementById('fallecidos-filter-grupo');
         if (grpEl) {
             const prev = this.state.grupoCodigo || grpEl.value || '';
             grpEl.innerHTML = grupoOptsHtml;
-            if (prev && this.grupos.some((g) => g.codigo === prev)) grpEl.value = prev;
+            if (prev === 'SIN_GRUPO' || (prev && this.grupos.some((g) => g.codigo === prev))) grpEl.value = prev;
         }
 
         const fGrpEl = document.getElementById('fform-unidad-grupo');
         if (fGrpEl) {
             const prev = fGrpEl.value || '';
             fGrpEl.innerHTML = '<option value="">Todos los grupos</option>' +
-                this.grupos.map((g) => `<option value="${this.esc(g.codigo)}">${this.esc(g.codigo)} — ${this.esc(g.nombre)}</option>`).join('');
-            if (prev && this.grupos.some((g) => g.codigo === prev)) fGrpEl.value = prev;
+                '<option value="SIN_GRUPO">Sin grupo asignado (Nichos sin grupo)</option>' +
+                this.grupos.map((g) => {
+                    const extra = g.codigo === 'G-28' ? ' · Cooperativa' : '';
+                    return `<option value="${this.esc(g.codigo)}">${this.esc(g.codigo)} — ${this.esc(g.nombre)}${extra}</option>`;
+                }).join('');
+            if (prev === 'SIN_GRUPO' || (prev && this.grupos.some((g) => g.codigo === prev))) fGrpEl.value = prev;
         }
     }
 
@@ -693,7 +711,7 @@ class FallecidosManager {
             const unitHtml = f.unidad_id
                 ? `<div>
                         <button type="button" class="btn-link-inline" onclick="padronManager.openUnitDetail('${this.esc(f.unidad_id)}')" title="Abrir ficha de la unidad funeraria">
-                            <strong>${this.esc(this._formatCategoriaShort(f.unidad_categoria))} N° ${this.esc(f.unidad_numero_original || 'S/N')}</strong>
+                            <strong>${this.esc(this._formatCategoriaShort(f.unidad_categoria))} N° ${this.esc(this.fmtNum(f.unidad_numero_original))}</strong>
                             <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.72rem; margin-left:4px;"></i>
                         </button>
                         ${!f.alojado_actualmente ? '<span class="text-muted text-sm"> (última unidad)</span>' : ''}
@@ -1043,7 +1061,7 @@ class FallecidosManager {
                 ? `<div class="detail-subcard">
                         <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.65rem;">
                             <div>
-                                <strong>${this.esc(this._formatCategoriaShort(unitRef.categoria_normalizada))} N° ${this.esc(unitRef.numero_original || 'S/N')}</strong>
+                                <strong>${this.esc(this._formatCategoriaShort(unitRef.categoria_normalizada))} N° ${this.esc(this.fmtNum(unitRef.numero_original))}</strong>
                                 <span class="tag-status ${ocupActiva ? 'green' : 'gray'}" style="margin-left:6px;">${ocupActiva ? 'Ubicación actual' : 'Última ubicación histórica'}</span>
                             </div>
                             <button type="button" class="btn btn-outline btn-sm" onclick="padronManager.openUnitDetail('${this.esc(unitRef.id)}')">
@@ -1085,7 +1103,7 @@ class FallecidosManager {
                     <div class="detail-list-item">
                         <div>
                             <span class="tag-status ${o.activa ? 'green' : 'gray'}">${o.activa ? 'Activa' : 'Histórica'}</span>
-                            <strong style="margin-left:6px;">${this.esc(this._formatCategoriaShort(o.unidad?.categoria_normalizada))} N° ${this.esc(o.unidad?.numero_original || 'S/N')}</strong>
+                            <strong style="margin-left:6px;">${this.esc(this._formatCategoriaShort(o.unidad?.categoria_normalizada))} N° ${this.esc(this.fmtNum(o.unidad?.numero_original))}</strong>
                             <span class="padron-cell-sub">(${this.esc(formatUbicUnit(o.unidad))})</span>
                             <div class="padron-cell-sub">
                                 Ingreso: ${this.esc(o.fecha_ingreso ? this._formatDate(o.fecha_ingreso) : (o.fecha_ingreso_original || 'No registrado'))}
@@ -1105,10 +1123,10 @@ class FallecidosManager {
                     const isRectified = rectifiedIds.has(m.id);
                     const canRectThis = isAdmin && latestRectifiable && latestRectifiable.id === m.id;
                     const origStr = m.unidad_origen
-                        ? `${this._formatCategoriaShort(m.unidad_origen.categoria_normalizada)} N° ${m.unidad_origen.numero_original || 'S/N'}`
+                        ? `${this._formatCategoriaShort(m.unidad_origen.categoria_normalizada)} N° ${this.fmtNum(m.unidad_origen.numero_original)}`
                         : (m.procedencia_externa ? `Exterior: ${m.procedencia_externa}` : '—');
                     const destStr = m.unidad_destino
-                        ? `${this._formatCategoriaShort(m.unidad_destino.categoria_normalizada)} N° ${m.unidad_destino.numero_original || 'S/N'}`
+                        ? `${this._formatCategoriaShort(m.unidad_destino.categoria_normalizada)} N° ${this.fmtNum(m.unidad_destino.numero_original)}`
                         : (m.destino_externo ? `Exterior: ${m.destino_externo}` : '—');
                     const opStr = m.operador ? `${m.operador.nombre_completo} (${m.operador.rol})` : 'Sistema';
 
@@ -1514,7 +1532,7 @@ class FallecidosManager {
                             <span class="tag-status ${r.motivo_coincidencia === 'DNI idéntico' ? 'red' : 'yellow'}" style="margin-left:6px;">${this.esc(r.motivo_coincidencia)}</span>
                             <div class="padron-cell-sub">
                                 ${r.dni ? `DNI ${this.esc(r.dni)} · ` : ''}
-                                ${r.alojado_actualmente ? `${this.esc(this._formatCategoriaShort(r.unidad_categoria))} N° ${this.esc(r.unidad_numero_original || 'S/N')}` : 'Sin ocupación activa'}
+                                ${r.alojado_actualmente ? `${this.esc(this._formatCategoriaShort(r.unidad_categoria))} N° ${this.esc(this.fmtNum(r.unidad_numero_original))}` : 'Sin ocupación activa'}
                             </div>
                         </div>
                         <button type="button" class="btn btn-outline btn-sm" onclick="fallecidosManager.openFallecidoDetail('${this.esc(r.fallecido_id)}')">
@@ -1797,7 +1815,7 @@ class FallecidosManager {
                 return `<button type="button" class="unit-pick-item" ${disabled ? 'disabled' : ''} onclick="fallecidosManager.selectUnitForPicker('${this.esc(u.unidad_id)}', '${this.esc(target)}', false)">
                     <div style="display:flex; justify-content:space-between; align-items:center; width:100%; gap:0.5rem; flex-wrap:wrap;">
                         <span>
-                            <strong>${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(u.numero_original || 'S/N')}</strong>
+                            <strong>${this.esc(this._formatCategoriaShort(u.categoria_normalizada))} N° ${this.esc(this.fmtNum(u.numero_original))}</strong>
                             ${u.codigo_interno ? `<code style="margin-left:5px; font-size:0.76rem;">${this.esc(u.codigo_interno)}</code>` : ''}
                             ${isSameOrigin ? '<span class="tag-status gray" style="margin-left:4px;">Unidad origen actual</span>' : ''}
                         </span>
@@ -1900,7 +1918,7 @@ class FallecidosManager {
                         <div>
                             <div class="text-sm" style="font-weight:700;">
                                 <i class="fa-solid fa-monument"></i>
-                                ${this.esc(this._formatCategoriaShort(enriched.categoria_normalizada))} N° ${this.esc(enriched.numero_original || 'S/N')}
+                                ${this.esc(this._formatCategoriaShort(enriched.categoria_normalizada))} N° ${this.esc(this.fmtNum(enriched.numero_original))}
                                 ${enriched.codigo_interno ? `<code style="margin-left:5px;">${this.esc(enriched.codigo_interno)}</code>` : ''}
                                 ${isPreselected && target === 'form' ? '<span class="tag-status blue" style="margin-left:6px;">Preseleccionada desde ficha</span>' : ''}
                             </div>
@@ -2077,7 +2095,7 @@ class FallecidosManager {
         const destU = this._movSelectedDestUnit;
 
         const origHtml = origU
-            ? `<strong>${this.esc(this._formatCategoriaShort(origU.categoria_normalizada))} N° ${this.esc(origU.numero_original || 'S/N')}</strong>
+            ? `<strong>${this.esc(this._formatCategoriaShort(origU.categoria_normalizada))} N° ${this.esc(this.fmtNum(origU.numero_original))}</strong>
                <div class="padron-cell-sub">${this.esc(origU.sector?.nombre || 'Sin sector')}${origU.grupo?.codigo ? ` · ${this.esc(origU.grupo.codigo)}` : ''}</div>`
             : (tipo === 'ingreso_externo'
                 ? '<strong>Cementerio / Procedencia externa</strong><div class="padron-cell-sub">Sin ocupación interna previa</div>'
@@ -2089,9 +2107,9 @@ class FallecidosManager {
         } else if (tipo === 'traslado_externo') {
             destHtml = '<strong>Otro cementerio (destino externo)</strong><div class="padron-cell-sub">Cierra ocupación actual conservando historial</div>';
         } else if (tipo === 'reduccion' && !destU && origU) {
-            destHtml = `<strong>Misma unidad (${this.esc(this._formatCategoriaShort(origU.categoria_normalizada))} N° ${this.esc(origU.numero_original || 'S/N')})</strong><div class="padron-cell-sub">Actualiza tipo de restos a Reducido</div>`;
+            destHtml = `<strong>Misma unidad (${this.esc(this._formatCategoriaShort(origU.categoria_normalizada))} N° ${this.esc(this.fmtNum(origU.numero_original))})</strong><div class="padron-cell-sub">Actualiza tipo de restos a Reducido</div>`;
         } else if (destU) {
-            destHtml = `<strong>${this.esc(this._formatCategoriaShort(destU.categoria_normalizada))} N° ${this.esc(destU.numero_original || 'S/N')}</strong>
+            destHtml = `<strong>${this.esc(this._formatCategoriaShort(destU.categoria_normalizada))} N° ${this.esc(this.fmtNum(destU.numero_original))}</strong>
                 <div class="padron-cell-sub">${this.esc(destU.sector_nombre || 'Sin sector')}${destU.grupo_codigo ? ` · ${this.esc(destU.grupo_codigo)}` : ''} · ${destU.fallecidos_activos} alojados</div>`;
         }
 
