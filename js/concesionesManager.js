@@ -444,6 +444,18 @@ class ConcesionesManager {
                 });
             }
         });
+
+        // Filtros combinables dentro del modal Configuración Normativa (Etapa 4.4.2)
+        const normSearch = document.getElementById('norm-filter-search');
+        if (normSearch) {
+            normSearch.addEventListener('input', () => this.renderNormativaTable());
+        }
+        ['norm-filter-categoria', 'norm-filter-regimen', 'norm-filter-anio'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) {
+                el.addEventListener('change', () => this.renderNormativaTable());
+            }
+        });
     }
 
     async onTabActivated() {
@@ -599,7 +611,7 @@ class ConcesionesManager {
                 ${card('vencido', 'Temporarias Vencidas', s.vencidas, 'Excluye perpetuas y G-28', '#ef4444', st.estado === 'vencido', "concesionesManager.applyQuickPreset('vencido')")}
                 ${card('perpetuo', 'Perpetuas', s.perpetuas, 'Sin vencimiento ni renovación', '#38bdf8', st.estado === 'perpetuo', "concesionesManager.applyQuickPreset('perpetuo')")}
                 ${card('cooperativa_no_municipal', 'Cooperativa (G-28)', s.cooperativa_no_municipal, 'No sujeto a alquiler municipal', '#0d9488', st.estado === 'cooperativa_no_municipal' || st.regimenNormativo === 'cooperativa_no_municipal', "concesionesManager.applyQuickPreset('cooperativa_no_municipal')")}
-                ${card('sin_fecha_definida', 'Temporarias Sin Fecha', s.sin_fecha_vencimiento, 'No clasificadas como vencidas', '#d97706', st.estado === 'sin_fecha_definida', "concesionesManager.applyQuickPreset('sin_fecha_definida')")}
+                ${card('sin_fecha_definida', 'Sin Fecha Informada', s.sin_fecha_vencimiento, 'No perpetuas sin fecha (incl. desconocido)', '#d97706', st.estado === 'sin_fecha_definida', "concesionesManager.applyQuickPreset('sin_fecha_definida')")}
                 ${card('dato_invalido', 'Fecha Inválida', s.dato_invalido, 'Revisar dato en origen', '#dc2626', st.estado === 'dato_invalido', "concesionesManager.applyQuickPreset('dato_invalido')")}
             </div>
 
@@ -624,17 +636,22 @@ class ConcesionesManager {
                     Requieren revisión: <strong>${fmt(s.requiere_revision)}</strong>
                 </button>
                 ${Number(s.sin_configuracion_normativa || 0) > 0 ? `
-                    <button type="button" class="conc-pill-btn ${st.regimenNormativo === 'sin_configuracion' ? 'active' : ''}" onclick="concesionesManager.applyQuickPreset('sin_configuracion')" title="Nichos sin grupo asignado o sin regla normativa activa">
-                        Sin config. normativa: <strong>${fmt(s.sin_configuracion_normativa)}</strong>
+                    <button type="button" class="conc-pill-btn ${st.regimenNormativo === 'sin_configuracion' ? 'active' : ''}" onclick="concesionesManager.applyQuickPreset('sin_configuracion')" title="Nichos sin grupo físico asignado o sin regla normativa activa — ingresá a su ficha para asignar el grupo">
+                        Sin grupo / regla normativa: <strong>${fmt(s.sin_configuracion_normativa)}</strong>
                     </button>
                 ` : ''}
                 <button type="button" class="conc-pill-btn ${st.estado === 'finalizado' ? 'active' : ''}" onclick="concesionesManager.applyQuickPreset('finalizado')">
                     Finalizadas: <strong>${fmt(s.total_finalizadas_historicas)}</strong>
                 </button>
             </div>
-            <div class="conc-legal-note">
-                <i class="fa-solid fa-circle-info"></i>
-                <span>Las ventanas de 30, 60 y 90 días son <strong>filtros operativos</strong>, no plazos legales, y excluyen concesiones perpetuas y unidades del Grupo 28 (Cooperativa). Una concesión vencida <strong>no</strong> implica disponibilidad física ni habilita reasignación o exhumación automática.</span>
+            <div class="conc-legal-note" style="justify-content:space-between; align-items:center; flex-wrap:wrap;">
+                <div style="display:flex; align-items:flex-start; gap:0.5rem; flex:1; min-width:260px;">
+                    <i class="fa-solid fa-circle-info"></i>
+                    <span>Las ventanas de 30, 60 y 90 días son <strong>filtros operativos</strong>, no plazos legales, y excluyen concesiones perpetuas y unidades del Grupo 28 (Cooperativa). Una concesión vencida <strong>no</strong> implica disponibilidad física ni habilita reasignación o exhumación automática.</span>
+                </div>
+                <button type="button" class="btn btn-normativa-trigger btn-sm" onclick="concesionesManager.openNormativaModal(event)" title="Ver las 36 reglas normativas activas de la Ordenanza N.º 2699/25 Art. 41">
+                    <i class="fa-solid fa-scale-balanced"></i> Ver Configuración Normativa (Ord. 2699/25)
+                </button>
             </div>
         `;
     }
@@ -993,6 +1010,8 @@ class ConcesionesManager {
                         : (c.regimen_normativo === 'perpetuo' ? 'Categoría perpetua' : '')));
 
             const canRenewThis = writable && Boolean(c.permite_renovacion) && !esCoop && c.es_vigente && est !== 'finalizado' && c.regimen_normalizado !== 'perpetuo';
+            const needsGroupAssign = Boolean(c.sin_configuracion_normativa) && c.categoria_normalizada === 'nicho';
+            const isAdmin = this.isAdmin();
 
             return `<tr>
                 <td>
@@ -1027,6 +1046,9 @@ class ConcesionesManager {
                         <button type="button" class="btn btn-outline btn-sm" onclick="concesionesManager.openConcesionDetail('${this.esc(c.concesion_id)}')" title="Abrir ficha de concesión">
                             <i class="fa-solid fa-file-contract"></i> Ficha
                         </button>
+                        ${needsGroupAssign ? `<button type="button" class="btn btn-secondary btn-sm" onclick="padronManager.openUnitDetail('${this.esc(c.unidad_id)}')" title="${isAdmin ? 'Abrir Ficha de Unidad para asignar el grupo correspondiente' : 'Ver Ficha de Unidad Funeraria'}">
+                            <i class="fa-solid fa-layer-group"></i> ${isAdmin ? 'Ficha / Asignar grupo' : 'Ver unidad'}
+                        </button>` : ''}
                         ${canRenewThis ? `<button type="button" class="btn btn-primary btn-sm" onclick="concesionesManager.openRenewModal('${this.esc(c.concesion_id)}')" title="Registrar renovación normativa según grupo">
                             <i class="fa-solid fa-rotate"></i> Renovar
                         </button>` : ''}
@@ -2777,91 +2799,260 @@ class ConcesionesManager {
     /* ======================================================================
        CONFIGURACIÓN NORMATIVA PERSISTENTE (CONSULTA TODOS / EDICIÓN ADMIN)
        ====================================================================== */
-    async openNormativaModal() {
-        if (!window.auth || !window.auth.isLoggedIn) return;
+    async openNormativaModal(event = null) {
+        if (event) {
+            if (typeof event.preventDefault === 'function') event.preventDefault();
+            if (typeof event.stopPropagation === 'function') event.stopPropagation();
+        }
+        if (!window.auth || !window.auth.isLoggedIn) {
+            window.ui?.showNotification('Debés iniciar sesión para consultar la Configuración Normativa.', 'warning');
+            return;
+        }
         this.bindEvents();
         this.cancelNormativaEdit();
 
         const roleBadge = document.getElementById('norm-role-badge');
         if (roleBadge) {
             roleBadge.textContent = this.isAdmin()
-                ? 'Modo Administrador: podés consultar, versionar y actualizar períodos autorizados.'
+                ? 'Modo Administrador: podés consultar, filtrar, versionar y actualizar períodos autorizados.'
                 : 'Modo consulta: solo el Administrador puede modificar configuraciones normativas.';
         }
 
-        window.ui?.openModal('modal-normativa-admin');
+        if (window.ui && typeof window.ui.openModal === 'function') {
+            window.ui.openModal('modal-normativa-admin');
+        } else {
+            const m = document.getElementById('modal-normativa-admin');
+            if (m) {
+                m.classList.remove('hidden');
+                m.style.setProperty('display', 'flex', 'important');
+                m.style.zIndex = '1065';
+            }
+        }
         await this.loadNormativaTable();
+    }
+
+    _normStr(val) {
+        return String(val ?? '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .trim();
+    }
+
+    clearNormativaFilters() {
+        ['norm-filter-search', 'norm-filter-categoria', 'norm-filter-regimen', 'norm-filter-anio'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+        this.renderNormativaTable();
+    }
+
+    async _fallbackLoadNormativaDirect(incluirHist) {
+        // Fallback de solo lectura bajo RLS si PostgREST reportara caché de esquema desactualizada (PGRST202)
+        const [cfgRes, grpRes] = await Promise.all([
+            window.supabaseGateway.execute(
+                (client) => {
+                    let q = client
+                        .from('configuracion_normativa_concesiones')
+                        .select('id, ambito, grupo_id, categoria_unidad, regimen_normativo, periodos_autorizados_anios, etiqueta_publica, ordenanza_referencia, articulo_referencia, anio_vigencia, estado, version, vigente_desde, vigente_hasta, observaciones, updated_at');
+                    if (!incluirHist) q = q.eq('estado', 'activa');
+                    return q;
+                },
+                { requireAuth: true }
+            ),
+            window.supabaseGateway.execute(
+                (client) => client.from('grupos_galerias').select('id, codigo, numero_grupo, nombre'),
+                { requireAuth: true }
+            )
+        ]);
+        const grpMap = new Map((grpRes.data || []).map((g) => [g.id, g]));
+        const rows = (cfgRes.data || []).map((r) => {
+            const g = r.grupo_id ? grpMap.get(r.grupo_id) : null;
+            return {
+                ...r,
+                grupo_codigo: g?.codigo || null,
+                grupo_nombre: g?.nombre || null,
+                _numOrd: g ? (parseInt(String(g.numero_grupo || g.codigo || '').replace(/\D+/g, ''), 10) || 9999) : 99999,
+                unidades_en_ambito: null
+            };
+        });
+        rows.sort((a, b) => {
+            if ((a.estado === 'activa') !== (b.estado === 'activa')) return a.estado === 'activa' ? -1 : 1;
+            if ((a.ambito === 'grupo_nicho') !== (b.ambito === 'grupo_nicho')) return a.ambito === 'grupo_nicho' ? -1 : 1;
+            if (a._numOrd !== b._numOrd) return a._numOrd - b._numOrd;
+            return String(a.grupo_codigo || a.categoria_unidad || '').localeCompare(String(b.grupo_codigo || b.categoria_unidad || '')) || ((b.version || 0) - (a.version || 0));
+        });
+        return rows;
     }
 
     async loadNormativaTable() {
         const container = document.getElementById('norm-table-container');
+        const counterEl = document.getElementById('norm-summary-counter');
         if (!container) return;
         const incluirHist = Boolean(document.getElementById('norm-show-history')?.checked);
         container.innerHTML = '<div class="text-center text-muted" style="padding:1.5rem;"><i class="fa-solid fa-spinner fa-spin"></i> Cargando configuración normativa desde PostgreSQL...</div>';
+        if (counterEl) counterEl.textContent = 'Consultando reglas normativas...';
 
         try {
-            const res = await window.supabaseGateway.execute(
-                (client) => client.rpc('listar_configuracion_normativa', { p_incluir_historial: incluirHist }),
-                { requireAuth: true }
-            );
-            const rows = res.data || [];
-            this._normativaRows = rows;
-            const isAdmin = this.isAdmin();
-
-            if (!rows.length) {
-                container.innerHTML = '<div class="text-center text-muted" style="padding:1.5rem;">No hay configuraciones normativas registradas.</div>';
-                return;
+            let rows = [];
+            try {
+                const res = await window.supabaseGateway.execute(
+                    (client) => client.rpc('listar_configuracion_normativa', { p_incluir_historial: incluirHist }),
+                    { requireAuth: true }
+                );
+                rows = Array.isArray(res.data) ? res.data : [];
+            } catch (rpcErr) {
+                const code = String(rpcErr?.code || '');
+                const msg = String(rpcErr?.message || '');
+                if (code === 'PGRST202' || msg.includes('schema cache') || msg.includes('Could not find the function')) {
+                    rows = await this._fallbackLoadNormativaDirect(incluirHist);
+                } else {
+                    throw rpcErr;
+                }
             }
 
+            this._normativaRows = rows;
+
+            // Poblar selector de año de vigencia dinámicamente
+            const anioSel = document.getElementById('norm-filter-anio');
+            if (anioSel) {
+                const prevAnio = anioSel.value;
+                const anios = Array.from(new Set(rows.map((r) => r.anio_vigencia).filter(Boolean))).sort((a, b) => b - a);
+                anioSel.innerHTML = '<option value="">Todos los años</option>' +
+                    anios.map((a) => `<option value="${this.esc(a)}">${this.esc(a)}</option>`).join('');
+                if (prevAnio && anios.map(String).includes(String(prevAnio))) {
+                    anioSel.value = prevAnio;
+                }
+            }
+
+            this.renderNormativaTable();
+        } catch (err) {
+            const normErr = window.supabaseGateway.normalizeError(err);
+            if (counterEl) counterEl.textContent = 'Error de carga';
             container.innerHTML = `
-                <div class="padron-table-wrap">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Ámbito / Grupo</th>
-                                <th>Régimen Normativo</th>
-                                <th>Períodos Autorizados</th>
-                                <th>Ordenanza / Vigencia</th>
-                                <th>Estado / Ver.</th>
-                                <th>Unidades</th>
-                                ${isAdmin ? '<th>Gestión</th>' : ''}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${rows.map((r) => {
-                                const ambitoLbl = r.ambito === 'grupo_nicho'
-                                    ? `<strong>${this.esc(r.grupo_codigo || '—')}</strong> (${this.esc(r.grupo_nombre || 'Nicho')})`
-                                    : `<strong>Categoría: ${this.esc(this._formatCategoriaShort(r.categoria_unidad))}</strong>`;
-                                const regCls = r.regimen_normativo === 'cooperativa_no_municipal'
-                                    ? 'teal'
-                                    : (r.regimen_normativo === 'perpetuo' ? 'green' : 'blue');
-                                const estCls = r.estado === 'activa' ? 'green' : 'gray';
-                                return `<tr>
-                                    <td>${ambitoLbl}</td>
-                                    <td><span class="tag-status ${regCls}">${this.esc(r.etiqueta_publica || this._formatRegimenNormativo(r.regimen_normativo))}</span></td>
-                                    <td><strong>${this.esc(this._formatPeriodosAutorizados(r.periodos_autorizados_anios))}</strong></td>
-                                    <td>
-                                        <div>${this.esc(r.ordenanza_referencia)}</div>
-                                        <div class="padron-cell-sub">${this.esc(r.articulo_referencia)} · Año ${this.esc(r.anio_vigencia)}</div>
-                                    </td>
-                                    <td>
-                                        <span class="tag-status ${estCls}">${this.esc(r.estado)} · v${this.esc(r.version)}</span>
-                                    </td>
-                                    <td>${Number(r.unidades_en_ambito || 0).toLocaleString('es-AR')}</td>
-                                    ${isAdmin ? `<td>
-                                        ${r.estado === 'activa' ? `<button type="button" class="btn btn-outline btn-sm" onclick="concesionesManager.startEditNormativa('${this.esc(r.id)}')">
-                                            <i class="fa-solid fa-pen"></i> Editar
-                                        </button>` : '<span class="text-muted text-sm">Histórica</span>'}
-                                    </td>` : ''}
-                                </tr>`;
-                            }).join('')}
-                        </tbody>
-                    </table>
+                <div class="detail-error-box" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+                    <div>
+                        <strong>Error al cargar la configuración normativa:</strong> ${this.esc(normErr.message)}
+                        ${normErr.code ? `<div class="text-sm text-muted">Código: <code>${this.esc(normErr.code)}</code></div>` : ''}
+                    </div>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="concesionesManager.loadNormativaTable()">
+                        <i class="fa-solid fa-rotate-right"></i> Reintentar
+                    </button>
                 </div>
             `;
-        } catch (err) {
-            container.innerHTML = `<div class="detail-error-box">Error al cargar la configuración normativa: ${this.esc(window.supabaseGateway.normalizeError(err).message)}</div>`;
         }
+    }
+
+    renderNormativaTable() {
+        const container = document.getElementById('norm-table-container');
+        const counterEl = document.getElementById('norm-summary-counter');
+        if (!container) return;
+
+        const allRows = Array.isArray(this._normativaRows) ? this._normativaRows : [];
+        const isAdmin = this.isAdmin();
+
+        const qTerm = this._normStr(document.getElementById('norm-filter-search')?.value || '');
+        const fCat = document.getElementById('norm-filter-categoria')?.value || '';
+        const fReg = document.getElementById('norm-filter-regimen')?.value || '';
+        const fAnio = document.getElementById('norm-filter-anio')?.value || '';
+
+        const filtered = allRows.filter((r) => {
+            if (fCat && r.categoria_unidad !== fCat) return false;
+            if (fReg && r.regimen_normativo !== fReg) return false;
+            if (fAnio && String(r.anio_vigencia || '') !== String(fAnio)) return false;
+            if (qTerm) {
+                const hay = this._normStr([
+                    r.grupo_codigo,
+                    r.grupo_nombre,
+                    this._formatCategoriaShort(r.categoria_unidad),
+                    r.categoria_unidad,
+                    r.etiqueta_publica,
+                    r.ordenanza_referencia,
+                    r.articulo_referencia,
+                    this._formatPeriodosAutorizados(r.periodos_autorizados_anios),
+                    r.observaciones
+                ].filter(Boolean).join(' '));
+                if (!hay.includes(qTerm)) return false;
+            }
+            return true;
+        });
+
+        const activasCount = allRows.filter((r) => r.estado === 'activa').length;
+        if (counterEl) {
+            const suffix = filtered.length !== allRows.length
+                ? `Mostrando ${filtered.length} de ${allRows.length} reglas (${activasCount} activas)`
+                : `${allRows.length} reglas normativas (${activasCount} activas)`;
+            counterEl.textContent = suffix;
+        }
+
+        if (!allRows.length) {
+            container.innerHTML = '<div class="text-center text-muted" style="padding:1.5rem;">No hay configuraciones normativas registradas en la base de datos.</div>';
+            return;
+        }
+
+        if (!filtered.length) {
+            container.innerHTML = `
+                <div class="text-center text-muted" style="padding:1.5rem;">
+                    No se encontraron reglas normativas que coincidan con los filtros seleccionados.
+                    <div style="margin-top:0.5rem;">
+                        <button type="button" class="btn btn-outline btn-sm" onclick="concesionesManager.clearNormativaFilters()">Limpiar filtros</button>
+                    </div>
+                </div>
+            `;
+            return;
+        }
+
+        container.innerHTML = `
+            <div class="padron-table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Grupo / Categoría</th>
+                            <th>Régimen Normativo</th>
+                            <th>Períodos Autorizados</th>
+                            <th>Ordenanza</th>
+                            <th>Artículo</th>
+                            <th>Año</th>
+                            <th>Estado</th>
+                            <th>Unidades</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${filtered.map((r) => {
+                            const ambitoLbl = r.ambito === 'grupo_nicho'
+                                ? `<strong>${this.esc(r.grupo_codigo || '—')}</strong> <span class="text-muted">(${this.esc(r.grupo_nombre || 'Nicho')})</span><div class="padron-cell-sub">Categoría: Nicho</div>`
+                                : `<strong>Categoría: ${this.esc(this._formatCategoriaShort(r.categoria_unidad))}</strong><div class="padron-cell-sub">Fuera de alquiler municipal</div>`;
+                            const regCls = r.regimen_normativo === 'cooperativa_no_municipal'
+                                ? 'teal'
+                                : (r.regimen_normativo === 'perpetuo' ? 'green' : 'blue');
+                            const estCls = r.estado === 'activa' ? 'green' : 'gray';
+                            const unidadesTxt = r.unidades_en_ambito !== null && r.unidades_en_ambito !== undefined
+                                ? Number(r.unidades_en_ambito).toLocaleString('es-AR')
+                                : '—';
+                            const accionesHtml = isAdmin
+                                ? (r.estado === 'activa'
+                                    ? `<button type="button" class="btn btn-outline btn-sm" onclick="concesionesManager.startEditNormativa('${this.esc(r.id)}')" title="Crear una nueva versión de esta regla (sin retroactividad)">
+                                            <i class="fa-solid fa-pen"></i> Editar
+                                       </button>`
+                                    : '<span class="text-muted text-sm">Histórica</span>')
+                                : '<span class="text-muted text-sm">Solo consulta</span>';
+                            return `<tr>
+                                <td>${ambitoLbl}</td>
+                                <td><span class="tag-status ${regCls}">${this.esc(r.etiqueta_publica || this._formatRegimenNormativo(r.regimen_normativo))}</span></td>
+                                <td><strong>${this.esc(this._formatPeriodosAutorizados(r.periodos_autorizados_anios))}</strong></td>
+                                <td>${this.esc(r.ordenanza_referencia || '—')}</td>
+                                <td><span class="text-sm">${this.esc(r.articulo_referencia || '—')}</span></td>
+                                <td><strong>${this.esc(r.anio_vigencia || '—')}</strong></td>
+                                <td><span class="tag-status ${estCls}">${this.esc(r.estado)} · v${this.esc(r.version)}</span></td>
+                                <td>${unidadesTxt}</td>
+                                <td>${accionesHtml}</td>
+                            </tr>`;
+                        }).join('')}
+                    </tbody>
+                </table>
+            </div>
+        `;
     }
 
     startEditNormativa(rowId) {

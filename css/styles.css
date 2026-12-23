@@ -1999,3 +1999,117 @@ input[readonly].form-control {
     opacity: 0.92;
     cursor: default;
 }
+
+/* ============================================================================
+   ETAPA 4.4.2 — CONFIGURACIÓN NORMATIVA (FILTROS) Y ASIGNACIÓN DE GRUPOS
+   ============================================================================ */
+.btn-normativa-trigger {
+    background: rgba(2, 132, 199, 0.12);
+    border: 1px solid rgba(2, 132, 199, 0.5);
+    color: #0369a1;
+    font-weight: 600;
+}
+
+.btn-normativa-trigger:hover {
+    background: rgba(2, 132, 199, 0.22);
+    border-color: #0284c7;
+}
+
+[data-theme="dark"] .btn-normativa-trigger {
+    background: rgba(56, 189, 248, 0.14);
+    border-color: rgba(56, 189, 248, 0.5);
+    color: #38bdf8;
+}
+
+[data-theme="dark"] .btn-normativa-trigger:hover {
+    background: rgba(56, 189, 248, 0.24);
+}
+
+.norm-filters-bar {
+    display: grid;
+    grid-template-columns: minmax(210px, 1.8fr) repeat(3, minmax(145px, 1fr)) auto;
+    gap: 0.5rem;
+    align-items: center;
+    margin-bottom: 0.75rem;
+    padding: 0.65rem 0.75rem;
+    border-radius: var(--radius-md);
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-color);
+}
+
+.norm-filter-search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.norm-filter-search-wrap i {
+    position: absolute;
+    left: 0.7rem;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    pointer-events: none;
+}
+
+.norm-filter-search-wrap input {
+    padding-left: 2rem;
+}
+
+@media (max-width: 820px) {
+    .norm-filters-bar {
+        grid-template-columns: 1fr 1fr;
+    }
+    .norm-filter-search-wrap {
+        grid-column: 1 / -1;
+    }
+}
+
+.grupo-field-highlight {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    padding: 0.65rem 0.85rem;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-color);
+    border-left: 4px solid #0284c7;
+}
+
+.grupo-field-highlight.missing {
+    border-left-color: #dc2626;
+    background: rgba(220, 38, 38, 0.08);
+}
+
+.grupo-field-highlight.coop {
+    border-left-color: #0d9488;
+    background: rgba(13, 148, 136, 0.09);
+}
+
+.grupo-field-highlight.na {
+    border-left-color: #10b981;
+}
+
+.agrup-confirm-card {
+    padding: 0.85rem 1rem;
+    border-radius: var(--radius-md);
+    border: 1px solid rgba(2, 132, 199, 0.45);
+    background: rgba(2, 132, 199, 0.08);
+    font-size: 0.86rem;
+}
+
+.agrup-confirm-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.45rem 1rem;
+    margin-top: 0.5rem;
+}
+
+@media (max-width: 680px) {
+    .agrup-confirm-grid {
+        grid-template-columns: 1fr;
+    }
+}
+

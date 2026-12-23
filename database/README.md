@@ -28,7 +28,12 @@ Esta carpeta contiene los scripts SQL diseñados en la **Etapa 2** para migrar p
    - Tratamiento específico del **Grupo 28 (`G-28`)** como `cooperativa_no_municipal` (*«Cooperativa — No sujeto a alquiler municipal»*), excluido de vencimientos, altas y renovaciones municipales conservando intacto su padrón, titulares, fallecidos, ocupaciones y registros históricos.
    - Cálculo determinístico en años calendario (`calcular_vencimiento_anios_calendario`) desde la fecha efectiva de renovación (`America/Argentina/Cordoba`), con ajuste al último día válido del mes ante fechas bisiestas (ej. `29/02` → `28/02`).
    - Doble defensa normativa mediante RPCs `SECURITY INVOKER` (`obtener_normativa_unidad`, `listar_configuracion_normativa`, `guardar_configuracion_normativa`, más actualización de `obtener_resumen_concesiones_ar`, `buscar_concesiones_unaccent`, `crear_concesion_administrativa`, `renovar_concesion_administrativa`, `cambiar_regimen_concesion`, `finalizar_concesion_administrativa`, `rectificar_concesion_administrativa`) y triggers `BEFORE INSERT/UPDATE` en `concesiones_alquileres` y `concesiones_renovaciones` que impiden evadir las reglas mediante escrituras directas en tablas.
-8. [`seed_test.sql`](seed_test.sql): Datos **100 % ficticios y anonimizados** para pruebas locales y validación automática. **No ejecutar nunca en producción.**
+8. [`etapa_4_4_2_normativa_y_grupos.sql`](etapa_4_4_2_normativa_y_grupos.sql): Corrección de Configuración Normativa y Asignación de Grupos (**Etapa 4.4.2**):
+   - Optimización agregada y ordenamiento numérico real de `listar_configuracion_normativa(...)` (sin subconsultas correlacionadas por fila).
+   - Nueva RPC `listar_grupos_con_normativa()` (`SECURITY INVOKER`): devuelve los grupos reales de `grupos_galerias` ordenados numéricamente (`G-01`..`G-30`, contemplando futuros `G-27B` y `G-29B`) con su encuadre normativo activo.
+   - Nueva RPC `asignar_grupo_unidad(p_unidad_id, p_nuevo_grupo_id, p_motivo)` (`SECURITY INVOKER`, exclusiva para `administrador`): valida categoría `nicho`, grupo activo, compatibilidad de sector, motivo obligatorio y no duplicación de ubicación; actualiza únicamente `grupo_id` y `updated_by` sin tocar titulares, fallecidos, ocupaciones, fotos ni concesiones históricas; informa advertencias administrativas y audita con motivo vía `app.audit_context`.
+   - Trigger anti-bypass `trg_validar_cambio_grupo_unidad` sobre `unidades_funerarias` que impide cambiar `grupo_id` desde escrituras directas en tabla o por roles distintos de `administrador`.
+9. [`seed_test.sql`](seed_test.sql): Datos **100 % ficticios y anonimizados** para pruebas locales y validación automática. **No ejecutar nunca en producción.**
 
 ## Orden de ejecución en Supabase (SQL Editor o Supabase CLI)
 
@@ -57,7 +62,10 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_4_funciones.sql
 # 7. Aplicar adecuación normativa persistente de Etapa 4.4.1 (Ord. N.º 2699/25 Art. 41)
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_4_1_normativa.sql
 
-# 8. (SOLO EN ENTORNOS DE PRUEBA / LOCAL) Cargar datos ficticios
+# 8. Aplicar corrección de Configuración Normativa y asignación de grupos de Etapa 4.4.2
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_4_2_normativa_y_grupos.sql
+
+# 9. (SOLO EN ENTORNOS DE PRUEBA / LOCAL) Cargar datos ficticios
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/seed_test.sql
 ```
 

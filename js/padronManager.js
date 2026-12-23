@@ -47,6 +47,10 @@ class PadronManager {
         this._editingTitularId = null;
         this._closingTitularidadId = null;
         this._selectedExistingTitular = null;
+        this._assignGroupContext = null;
+        this._assignGroupCatalog = [];
+        this._assignGroupPendingConfirm = null;
+        this._assignGroupSubmitting = false;
     }
 
     esc(val) {
@@ -65,6 +69,10 @@ class PadronManager {
         return Boolean(window.auth && window.auth.canWrite());
     }
 
+    isAdmin() {
+        return Boolean(window.auth && window.auth.isAdmin());
+    }
+
     resetOnLogout() {
         this.catalogsLoaded = false;
         this.sectores = [];
@@ -73,6 +81,10 @@ class PadronManager {
         this.titularesByUnidad.clear();
         this.inconsistenciasCountByUnidad.clear();
         this.activeDetail = null;
+        this._assignGroupContext = null;
+        this._assignGroupCatalog = [];
+        this._assignGroupPendingConfirm = null;
+        this._assignGroupSubmitting = false;
         this._padronReqSeq++;
         this._unifiedReqSeq++;
         this._detailReqSeq++;
@@ -1488,29 +1500,91 @@ class PadronManager {
                 ${renderSummaryBar()}
 
                 <!-- 1. IDENTIFICACIÓN Y UBICACIÓN -->
-                <div class="detail-section" id="detail-section-identificacion">
-                    <div class="detail-section-header">
-                        <h4><i class="fa-solid fa-location-dot" style="color:#0284c7;"></i> Identificación, Ubicación y Capacidad</h4>
-                        ${u.requiere_revision ? '<span class="tag-status yellow"><i class="fa-solid fa-flag"></i> Requiere revisión</span>' : ''}
-                    </div>
-                    <div class="detail-meta-grid">
-                        <div><span>Número original:</span> <strong>${this.esc(u.numero_original || 'S/N')}</strong></div>
-                        <div><span>Código interno:</span> <code>${this.esc(u.codigo_interno || '—')}</code></div>
-                        <div><span>Categoría normalizada:</span> ${this._formatCategoriaBadge(u.categoria_normalizada)}</div>
-                        <div><span>Categoría original:</span> ${this.esc(u.categoria_original || '—')}</div>
-                        <div><span>Sector:</span> ${this.esc(u.sector?.nombre || 'Sin asignar')}</div>
-                        <div><span>Grupo / Galería:</span> ${this.esc(u.grupo ? `${u.grupo.codigo} (${u.grupo.nombre})` : (u.grupo_original || '—'))}</div>
-                        <div><span>Zona original:</span> ${this.esc(u.zona_original || '—')}</div>
-                        <div><span>Calle / Fila / Planta:</span> ${this.esc([u.calle_original && `Calle ${u.calle_original}`, u.fila_original && `Fila ${u.fila_original}`, u.nivel_planta].filter(Boolean).join(' · ') || '—')}</div>
-                        <div><span>Estado disponibilidad:</span> <strong>${this.esc(this._formatDisponibilidadLabel(u.estado_disponibilidad))}</strong></div>
-                        <div><span>Capacidad física:</span> ${u.capacidad_fisica !== null && u.capacidad_fisica !== undefined ? `${u.capacidad_fisica} (${u.capacidad_verificada ? 'verificada' : 'sin verificar'})` : 'No definida'} · <strong>${activosFal.length}</strong> fallecidos alojados</div>
-                        ${u.dato_col_extra_original ? `<div style="grid-column:1/-1;"><span>Columna Concesiones (original):</span> ${this.esc(u.dato_col_extra_original)}</div>` : ''}
-                        ${u.observaciones ? `<div style="grid-column:1/-1;"><span>Observaciones:</span> ${this.esc(u.observaciones)}</div>` : ''}
-                        <div style="grid-column:1/-1; font-size:0.78rem; color:var(--text-muted);">
-                            <span>Trazabilidad de origen:</span> ${this.esc(u.origen_planilla ? `${u.origen_planilla} · Hoja ${u.origen_hoja || '—'} · Fila ${u.origen_fila || '—'}` : 'Alta directa en Supabase')}
+                ${(() => {
+                    const isAdmin = this.isAdmin();
+                    const isNicho = u.categoria_normalizada === 'nicho';
+                    const hasGrupo = Boolean(u.grupo && u.grupo.id);
+                    const esCoopGrp = Boolean(u.grupo && u.grupo.codigo === 'G-28');
+                    let grupoHighlightHtml = '';
+
+                    if (!isNicho) {
+                        grupoHighlightHtml = `
+                            <div class="grupo-field-highlight na" id="detail-grupo-box">
+                                <div>
+                                    <span class="text-sm text-muted">Grupo / Galería:</span>
+                                    <strong style="margin-left:6px;">No corresponde</strong>
+                                    <span class="tag-status green" style="margin-left:6px;">Categoría perpetua</span>
+                                    <div class="padron-cell-sub" style="margin-top:2px;">La categoría <strong>${this.esc(this._formatCategoriaShort(u.categoria_normalizada))}</strong> no pertenece a galerías de nichos con grupo asignado.</div>
+                                </div>
+                            </div>
+                        `;
+                    } else if (!hasGrupo) {
+                        grupoHighlightHtml = `
+                            <div class="grupo-field-highlight missing" id="detail-grupo-box">
+                                <div style="flex:1; min-width:240px;">
+                                    <div>
+                                        <span class="text-sm text-muted">Grupo / Galería:</span>
+                                        <strong style="margin-left:6px; color:#dc2626;"><i class="fa-solid fa-triangle-exclamation"></i> Sin grupo asignado</strong>
+                                        ${u.grupo_original ? `<span class="text-sm text-muted" style="margin-left:6px;">(dato original planilla: <code>${this.esc(u.grupo_original)}</code>)</span>` : ''}
+                                    </div>
+                                    <div class="text-sm" style="margin-top:4px; color:var(--text-main);">
+                                        <strong>Advertencia:</strong> debe asignarse el grupo físico correspondiente a este nicho para determinar su encuadre normativo (Ord. N.º 2699/25 Art. 41) y habilitar las operaciones ordinarias de alquiler municipal.
+                                    </div>
+                                </div>
+                                <div>
+                                    ${isAdmin
+                                        ? `<button type="button" id="btn-unit-assign-group" class="btn btn-primary btn-sm" onclick="padronManager.openAssignGroupModal('${this.esc(u.id)}')" title="Asignar grupo físico desde el catálogo oficial de Supabase">
+                                                <i class="fa-solid fa-layer-group"></i> Asignar grupo
+                                           </button>`
+                                        : '<span class="tag-status gray" title="Solo el Administrador puede asignar o corregir grupos">Asignación reservada a Administrador</span>'}
+                                </div>
+                            </div>
+                        `;
+                    } else {
+                        grupoHighlightHtml = `
+                            <div class="grupo-field-highlight ${esCoopGrp ? 'coop' : ''}" id="detail-grupo-box">
+                                <div style="flex:1; min-width:240px;">
+                                    <span class="text-sm text-muted">Grupo / Galería:</span>
+                                    <strong style="margin-left:6px;">${this.esc(u.grupo.codigo)} (${this.esc(u.grupo.nombre)})</strong>
+                                    ${esCoopGrp ? '<span class="tag-status teal" style="margin-left:6px;">Cooperativa — No sujeto a alquiler municipal</span>' : ''}
+                                </div>
+                                <div>
+                                    ${isAdmin
+                                        ? `<button type="button" id="btn-unit-assign-group" class="btn btn-outline btn-sm" onclick="padronManager.openAssignGroupModal('${this.esc(u.id)}')" title="Corregir el grupo físico asignado a este nicho (operación auditada)">
+                                                <i class="fa-solid fa-pen-to-square"></i> Editar grupo
+                                           </button>`
+                                        : '<span class="text-sm text-muted">Solo lectura</span>'}
+                                </div>
+                            </div>
+                        `;
+                    }
+
+                    return `<div class="detail-section" id="detail-section-identificacion">
+                        <div class="detail-section-header">
+                            <h4><i class="fa-solid fa-location-dot" style="color:#0284c7;"></i> Identificación, Ubicación y Capacidad</h4>
+                            <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+                                ${u.requiere_revision ? '<span class="tag-status yellow"><i class="fa-solid fa-flag"></i> Requiere revisión</span>' : ''}
+                            </div>
                         </div>
-                    </div>
-                </div>
+                        <div class="detail-meta-grid">
+                            <div><span>Categoría de unidad:</span> ${this._formatCategoriaBadge(u.categoria_normalizada)}</div>
+                            <div><span>Número de unidad:</span> <strong>${this.esc(u.numero_original || 'S/N')}</strong></div>
+                            <div><span>Código identificador:</span> <code>${this.esc(u.codigo_interno || '—')}</code></div>
+                            <div><span>Sector:</span> <strong>${this.esc(u.sector?.nombre || 'Sin asignar')}</strong></div>
+                            ${grupoHighlightHtml}
+                            <div><span>Categoría original:</span> ${this.esc(u.categoria_original || '—')}</div>
+                            <div><span>Zona original:</span> ${this.esc(u.zona_original || '—')}</div>
+                            <div><span>Calle / Fila / Planta:</span> ${this.esc([u.calle_original && `Calle ${u.calle_original}`, u.fila_original && `Fila ${u.fila_original}`, u.nivel_planta].filter(Boolean).join(' · ') || '—')}</div>
+                            <div><span>Estado disponibilidad:</span> <strong>${this.esc(this._formatDisponibilidadLabel(u.estado_disponibilidad))}</strong></div>
+                            <div><span>Capacidad física:</span> ${u.capacidad_fisica !== null && u.capacidad_fisica !== undefined ? `${u.capacidad_fisica} (${u.capacidad_verificada ? 'verificada' : 'sin verificar'})` : 'No definida'} · <strong>${activosFal.length}</strong> fallecidos alojados</div>
+                            ${u.dato_col_extra_original ? `<div style="grid-column:1/-1;"><span>Columna Concesiones (original):</span> ${this.esc(u.dato_col_extra_original)}</div>` : ''}
+                            ${u.observaciones ? `<div style="grid-column:1/-1;"><span>Observaciones:</span> ${this.esc(u.observaciones)}</div>` : ''}
+                            <div style="grid-column:1/-1; font-size:0.78rem; color:var(--text-muted);">
+                                <span>Trazabilidad de origen:</span> ${this.esc(u.origen_planilla ? `${u.origen_planilla} · Hoja ${u.origen_hoja || '—'} · Fila ${u.origen_fila || '—'}` : 'Alta directa en Supabase')}
+                            </div>
+                        </div>
+                    </div>`;
+                })()}
 
                 <!-- 2. TITULARES Y RESPONSABLES -->
                 <div class="detail-section" id="detail-section-titulares">
@@ -1620,11 +1694,16 @@ class PadronManager {
                             </div>
                         </div>`;
                     } else if (sinConfig) {
-                        normBannerHtml = `<div class="norm-banner warn" style="margin-bottom:0.75rem;">
-                            <i class="fa-solid fa-triangle-exclamation" style="color:#dc2626;"></i>
-                            <div>
-                                <strong>Sin configuración normativa activa:</strong> ${this.esc(norm.mensaje_normativo || 'El administrador debe asignar grupo/configuración antes de otorgar o renovar concesiones ordinarias.')}
+                        normBannerHtml = `<div class="norm-banner warn" style="margin-bottom:0.75rem; justify-content:space-between; align-items:center; flex-wrap:wrap;">
+                            <div style="display:flex; align-items:flex-start; gap:0.6rem; flex:1; min-width:240px;">
+                                <i class="fa-solid fa-triangle-exclamation" style="color:#dc2626;"></i>
+                                <div>
+                                    <strong>Sin configuración normativa activa:</strong> ${this.esc(norm.mensaje_normativo || 'El administrador debe asignar el grupo físico del nicho antes de otorgar o renovar concesiones ordinarias.')}
+                                </div>
                             </div>
+                            ${u.categoria_normalizada === 'nicho' && this.isAdmin() ? `<button type="button" class="btn btn-primary btn-sm" onclick="padronManager.openAssignGroupModal('${this.esc(u.id)}')">
+                                <i class="fa-solid fa-layer-group"></i> Asignar grupo ahora
+                            </button>` : ''}
                         </div>`;
                     } else if (esPerpNorm) {
                         normBannerHtml = `<div class="norm-banner perp" style="margin-bottom:0.75rem;">
@@ -1716,6 +1795,10 @@ class PadronManager {
         if (form) form.reset();
         const disp = document.getElementById('uform-disponibilidad');
         if (disp) disp.value = 'pendiente_relevamiento';
+        const grpSel = document.getElementById('uform-grupo-id');
+        if (grpSel) grpSel.disabled = false;
+        const grpNote = document.getElementById('uform-grupo-readonly-note');
+        if (grpNote) grpNote.classList.add('hidden');
 
         window.ui?.openModal('modal-unidad-form');
     }
@@ -1755,6 +1838,12 @@ class PadronManager {
             const reqRev = document.getElementById('uform-requiere-revision');
             if (reqRev) reqRev.checked = Boolean(u.requiere_revision);
 
+            // El grupo físico de unidades existentes se modifica solo vía Asignar/Editar grupo (Admin + auditoría)
+            const grpSel = document.getElementById('uform-grupo-id');
+            if (grpSel) grpSel.disabled = true;
+            const grpNote = document.getElementById('uform-grupo-readonly-note');
+            if (grpNote) grpNote.classList.remove('hidden');
+
             window.ui?.openModal('modal-unidad-form');
         } catch (err) {
             const norm = window.supabaseGateway.normalizeError(err);
@@ -1792,7 +1881,6 @@ class PadronManager {
             categoria_normalizada: getVal('uform-categoria') || 'sin_especificar',
             categoria_original: getVal('uform-categoria-original') || null,
             sector_id: getVal('uform-sector-id') || null,
-            grupo_id: getVal('uform-grupo-id') || null,
             zona_original: getVal('uform-zona-original') || null,
             calle_original: getVal('uform-calle-original') || null,
             fila_original: getVal('uform-fila-original') || null,
@@ -1803,6 +1891,9 @@ class PadronManager {
             observaciones: getVal('uform-observaciones') || null,
             requiere_revision: Boolean(document.getElementById('uform-requiere-revision')?.checked)
         };
+        if (!this._editingUnidadId) {
+            payload.grupo_id = getVal('uform-grupo-id') || null;
+        }
 
         const submitBtn = document.getElementById('uform-submit-btn');
         if (submitBtn) submitBtn.disabled = true;
@@ -2172,6 +2263,379 @@ class PadronManager {
             });
         } catch (_) {
             return String(iso);
+        }
+    }
+    /* ======================================================================
+       ASIGNACIÓN / CORRECCIÓN DE GRUPO DE NICHO (ETAPA 4.4.2 — SOLO ADMIN)
+       ====================================================================== */
+    _formatRegimenHistLabel(reg) {
+        const map = {
+            perpetuo: 'Perpetuo',
+            alquilado: 'Alquilado',
+            prestado: 'Prestado',
+            concesion_temporal: 'Concesión temporal',
+            otro: 'Otro',
+            desconocido: 'Desconocido'
+        };
+        return map[reg] || reg || 'Sin concesión registrada';
+    }
+
+    _formatPeriodosTxt(arr) {
+        if (!Array.isArray(arr) || !arr.length) return 'No corresponde';
+        return arr.map((p) => `${p} años`).join(' o ');
+    }
+
+    _normStr(val) {
+        return String(val ?? '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .trim();
+    }
+
+    async openAssignGroupModal(unidadId) {
+        if (!this.isAdmin()) {
+            window.ui?.showNotification('Operación restringida exclusivamente al rol Administrador.', 'error');
+            return;
+        }
+        if (!unidadId) return;
+
+        try {
+            const [uRes, normRes, concRes, grpRes] = await Promise.all([
+                window.supabaseGateway.execute(
+                    (client) => client
+                        .from('unidades_funerarias')
+                        .select('id, codigo_interno, numero_original, categoria_normalizada, sector_id, grupo_id, grupo_original, sector:sectores(id, codigo, nombre), grupo:grupos_galerias(id, codigo, nombre)')
+                        .eq('id', unidadId)
+                        .single(),
+                    { requireAuth: true }
+                ),
+                window.supabaseGateway.execute(
+                    (client) => client.rpc('obtener_normativa_unidad', { p_unidad_id: unidadId }),
+                    { requireAuth: true }
+                ),
+                window.supabaseGateway.execute(
+                    (client) => client
+                        .from('concesiones_alquileres')
+                        .select('id, regimen_normalizado, fecha_inicio, fecha_vencimiento, fecha_vencimiento_valida, estado_administrativo, requiere_revision')
+                        .eq('unidad_id', unidadId)
+                        .eq('es_vigente', true)
+                        .order('created_at', { ascending: false })
+                        .limit(1),
+                    { requireAuth: true }
+                ),
+                window.supabaseGateway.execute(
+                    (client) => client.rpc('listar_grupos_con_normativa'),
+                    { requireAuth: true }
+                )
+            ]);
+
+            const u = uRes.data;
+            if (!u) return;
+            if (u.categoria_normalizada !== 'nicho') {
+                window.ui?.showNotification(`No corresponde asignar grupo a una unidad de categoría ${this._formatCategoriaShort(u.categoria_normalizada)} (solo aplica a nichos).`, 'warning');
+                return;
+            }
+
+            const normActual = Array.isArray(normRes.data) ? (normRes.data[0] || null) : (normRes.data || null);
+            const concActual = Array.isArray(concRes.data) ? (concRes.data[0] || null) : (concRes.data || null);
+            const grupos = Array.isArray(grpRes.data) ? grpRes.data : [];
+
+            this._assignGroupCatalog = grupos;
+            this._assignGroupContext = { unidad: u, normativaActual: normActual, concesionActual: concActual };
+            this._assignGroupPendingConfirm = null;
+
+            const titleEl = document.getElementById('agrup-modal-title');
+            if (titleEl) {
+                const actionTxt = u.grupo ? 'Editar Grupo de' : 'Asignar Grupo a';
+                titleEl.innerHTML = `<i class="fa-solid fa-layer-group" style="color:#0284c7;"></i> ${actionTxt} Nicho N° ${this.esc(u.numero_original || 'S/N')}`;
+            }
+
+            const summaryEl = document.getElementById('agrup-unit-summary');
+            if (summaryEl) {
+                const grpActualTxt = u.grupo
+                    ? `<strong>${this.esc(u.grupo.codigo)} (${this.esc(u.grupo.nombre)})</strong>`
+                    : `<strong style="color:#dc2626;">Sin grupo asignado</strong>${u.grupo_original ? ` <small class="text-muted">(planilla: ${this.esc(u.grupo_original)})</small>` : ''}`;
+                const encActualTxt = normActual && normActual.configurada
+                    ? `${this.esc(normActual.etiqueta_publica || normActual.regimen_normativo)} (${this.esc(this._formatPeriodosTxt(normActual.periodos_autorizados_anios))})`
+                    : '<span style="color:#dc2626;">Sin configuración normativa activa</span>';
+                const concHistTxt = concActual
+                    ? `${this.esc(this._formatRegimenHistLabel(concActual.regimen_normalizado))}${concActual.fecha_vencimiento ? ` · Vence ${this.esc(this._formatDate(concActual.fecha_vencimiento))}` : ''}`
+                    : 'Sin concesión registrada';
+                summaryEl.innerHTML = `
+                    <div class="detail-meta-grid">
+                        <div><span>Unidad funeraria:</span> <strong>Nicho N° ${this.esc(u.numero_original || 'S/N')}</strong> <code>${this.esc(u.codigo_interno || '—')}</code></div>
+                        <div><span>Sector:</span> <strong>${this.esc(u.sector?.nombre || 'Galerías de Nicheras')}</strong></div>
+                        <div><span>Grupo actual:</span> ${grpActualTxt}</div>
+                        <div><span>Encuadre normativo actual:</span> ${encActualTxt}</div>
+                        <div style="grid-column:1/-1;"><span>Concesión histórica registrada (no será alterada):</span> <strong>${concHistTxt}</strong></div>
+                    </div>
+                `;
+            }
+
+            const searchEl = document.getElementById('agrup-search');
+            if (searchEl) searchEl.value = '';
+            const motEl = document.getElementById('agrup-motivo');
+            if (motEl) motEl.value = '';
+
+            this.filterAssignGroupOptions(u.grupo_id || '');
+            this.resetAssignGroupConfirm();
+            this.onAssignGroupSelectionChange();
+
+            window.ui?.openModal('modal-asignar-grupo');
+        } catch (err) {
+            window.ui?.showNotification(window.supabaseGateway.normalizeError(err).message, 'error');
+        }
+    }
+
+    filterAssignGroupOptions(forceSelectedId = null) {
+        const sel = document.getElementById('agrup-select');
+        if (!sel) return;
+        const term = this._normStr(document.getElementById('agrup-search')?.value || '');
+        const ctx = this._assignGroupContext;
+        const unitSectorId = ctx?.unidad?.sector_id || null;
+        const prevVal = forceSelectedId !== null ? forceSelectedId : sel.value;
+
+        const filtered = (this._assignGroupCatalog || []).filter((g) => {
+            // Filtrar por compatibilidad de sector si ambos están informados
+            if (unitSectorId && g.sector_id && g.sector_id !== unitSectorId) return false;
+            if (!term) return true;
+            const hay = this._normStr([
+                g.codigo,
+                g.numero_grupo,
+                g.nombre,
+                g.es_cooperativa ? 'cooperativa no municipal' : '',
+                g.etiqueta_publica,
+                this._formatPeriodosTxt(g.periodos_autorizados_anios)
+            ].filter(Boolean).join(' '));
+            return hay.includes(term);
+        });
+
+        sel.innerHTML = '<option value="">— Seleccioná el grupo físico real —</option>' +
+            filtered.map((g) => {
+                const tag = g.es_cooperativa
+                    ? 'Cooperativa — No sujeto a alquiler municipal'
+                    : (g.configurada
+                        ? `${this._formatPeriodosTxt(g.periodos_autorizados_anios)}`
+                        : 'Sin regla normativa activa');
+                const currentMark = ctx?.unidad?.grupo_id === g.grupo_id ? ' [Actual]' : '';
+                return `<option value="${this.esc(g.grupo_id)}">${this.esc(g.codigo)} — ${this.esc(g.nombre)} (${this.esc(tag)})${currentMark}</option>`;
+            }).join('');
+
+        if (prevVal && filtered.some((g) => g.grupo_id === prevVal)) {
+            sel.value = prevVal;
+        }
+        this.onAssignGroupSelectionChange();
+    }
+
+    onAssignGroupSelectionChange() {
+        this.resetAssignGroupConfirm();
+        const selVal = document.getElementById('agrup-select')?.value || '';
+        const previewEl = document.getElementById('agrup-normativa-preview');
+        const warnEl = document.getElementById('agrup-warnings-box');
+        if (!previewEl || !warnEl) return;
+
+        if (!selVal) {
+            previewEl.classList.add('hidden');
+            previewEl.innerHTML = '';
+            warnEl.classList.add('hidden');
+            warnEl.innerHTML = '';
+            return;
+        }
+
+        const grp = (this._assignGroupCatalog || []).find((g) => g.grupo_id === selVal);
+        if (!grp) return;
+
+        const ctx = this._assignGroupContext || {};
+        const conc = ctx.concesionActual || null;
+        const periodosTxt = this._formatPeriodosTxt(grp.periodos_autorizados_anios);
+
+        // 1. Vista previa automática del encuadre normativo del grupo seleccionado
+        let bannerCls = 'temp';
+        let iconHtml = '<i class="fa-solid fa-scale-balanced" style="color:#0284c7;"></i>';
+        let detailHtml = '';
+
+        if (!grp.configurada) {
+            bannerCls = 'warn';
+            iconHtml = '<i class="fa-solid fa-triangle-exclamation" style="color:#dc2626;"></i>';
+            detailHtml = `
+                <strong>${this.esc(grp.codigo)} (${this.esc(grp.nombre)}) — Sin regla normativa activa</strong><br>
+                Este grupo aún no posee una configuración activa en <em>Configuración Normativa</em>. Las operaciones ordinarias de alquiler seguirán bloqueadas hasta que se configure su regla.
+            `;
+        } else if (grp.es_cooperativa) {
+            bannerCls = 'coop';
+            iconHtml = '<i class="fa-solid fa-handshake" style="color:#0d9488;"></i>';
+            detailHtml = `
+                <strong>${this.esc(grp.codigo)} (${this.esc(grp.nombre)}) — Cooperativa — No sujeto a alquiler municipal</strong><br>
+                • Régimen del grupo: <strong>Cooperativa (sin períodos de alquiler municipal)</strong>.<br>
+                • Referencia: ${this.esc(grp.ordenanza_referencia || 'Ordenanza N.º 2699/25')} · ${this.esc(grp.articulo_referencia || 'Art. 41')} · Tarifaria ${this.esc(grp.anio_vigencia || 2026)}.<br>
+                • La unidad continuará visible en el padrón con sus titulares, fallecidos, ocupaciones, movimientos y fotografías, pero quedará excluida de vencimientos y renovaciones municipales.
+            `;
+        } else {
+            bannerCls = grp.es_perpetua_normativa ? 'perp' : 'temp';
+            iconHtml = grp.es_perpetua_normativa
+                ? '<i class="fa-solid fa-infinity" style="color:#10b981;"></i>'
+                : '<i class="fa-solid fa-scale-balanced" style="color:#0284c7;"></i>';
+            detailHtml = `
+                <strong>Encuadre normativo automático para ${this.esc(grp.codigo)} (${this.esc(grp.nombre)}):</strong><br>
+                • Régimen normativo del grupo: <strong>${this.esc(grp.etiqueta_publica || 'Temporario municipal')}</strong>.<br>
+                • Períodos autorizados: <strong>${this.esc(periodosTxt)}</strong>.<br>
+                • Normativa: <strong>${this.esc(grp.ordenanza_referencia || 'Ordenanza N.º 2699/25')}</strong> · ${this.esc(grp.articulo_referencia || 'Art. 41 — Concesiones en Nichos')} · Tarifaria ${this.esc(grp.anio_vigencia || 2026)}.<br>
+                <small class="text-muted">Nota: este encuadre corresponde al grupo físico y es independiente del régimen administrativo histórico que tenga la concesión actual.</small>
+            `;
+        }
+
+        previewEl.className = `norm-banner ${bannerCls}`;
+        previewEl.innerHTML = `${iconHtml}<div>${detailHtml}</div>`;
+
+        // 2. Advertencias sobre posibles incompatibilidades administrativas (sin regularizar automáticamente)
+        const warnings = [];
+        if (ctx.unidad && ctx.unidad.grupo_id === grp.grupo_id) {
+            warnings.push('Este grupo ya es el actualmente asignado a la unidad. Seleccioná un grupo distinto si deseás corregirlo.');
+        }
+        if (conc) {
+            if (conc.regimen_normalizado === 'perpetuo' && grp.regimen_normativo === 'temporario_municipal') {
+                warnings.push('Concesión perpetua histórica vigente: asignar este grupo NO convertirá automáticamente la concesión perpetua en temporaria; el régimen histórico se conservará intacto.');
+            }
+            if (grp.es_cooperativa && (conc.regimen_normalizado === 'alquilado' || conc.fecha_vencimiento)) {
+                warnings.push('Posible incompatibilidad administrativa: el Grupo 28 pertenece a la Cooperativa (no sujeto a alquiler municipal), pero la unidad conserva un registro histórico de alquiler/vencimiento. Se preservará sin modificaciones y requerirá revisión administrativa.');
+            }
+            if (['desconocido', 'otro', 'prestado'].includes(conc.regimen_normalizado) || conc.fecha_vencimiento_valida === false) {
+                warnings.push('La concesión histórica presenta régimen desconocido/ambiguo o fecha inválida en origen. La asignación de grupo resolverá la ubicación física, pero esas observaciones administrativas seguirán requiriendo revisión.');
+            }
+        }
+        if (!grp.configurada) {
+            warnings.push('El grupo seleccionado no cuenta con configuración normativa activa.');
+        }
+
+        if (warnings.length) {
+            warnEl.className = 'dup-warning-box';
+            warnEl.innerHTML = `
+                <div style="font-weight:600; margin-bottom:0.35rem;"><i class="fa-solid fa-triangle-exclamation" style="color:#d97706;"></i> Advertencias administrativas (sin regularización automática):</div>
+                <ul style="margin:0; padding-left:1.2rem; font-size:0.84rem;">
+                    ${warnings.map((w) => `<li>${this.esc(w)}</li>`).join('')}
+                </ul>
+            `;
+        } else {
+            warnEl.classList.add('hidden');
+            warnEl.innerHTML = '';
+        }
+    }
+
+    resetAssignGroupConfirm() {
+        this._assignGroupPendingConfirm = null;
+        const box = document.getElementById('agrup-confirm-box');
+        if (box) {
+            box.classList.add('hidden');
+            box.innerHTML = '';
+        }
+        const execBtn = document.getElementById('agrup-execute-btn');
+        if (execBtn) execBtn.classList.add('hidden');
+        const prevBtn = document.getElementById('agrup-preview-btn');
+        if (prevBtn) prevBtn.classList.remove('hidden');
+    }
+
+    onAssignGroupSubmit(event) {
+        if (event) event.preventDefault();
+        if (!this.isAdmin() || !this._assignGroupContext) return;
+
+        const grpId = document.getElementById('agrup-select')?.value || '';
+        const motivo = (document.getElementById('agrup-motivo')?.value || '').trim();
+        const ctx = this._assignGroupContext;
+        const u = ctx.unidad;
+
+        if (!grpId) {
+            window.ui?.showNotification('Debés seleccionar un grupo del catálogo de Supabase.', 'error');
+            return;
+        }
+        if (u.grupo_id === grpId) {
+            window.ui?.showNotification('El grupo seleccionado coincide con el actual. Elegí un grupo diferente.', 'warning');
+            return;
+        }
+        if (motivo.length < 5) {
+            window.ui?.showNotification('Ingresá un motivo claro de modificación (mínimo 5 caracteres) para el registro de auditoría.', 'error');
+            return;
+        }
+
+        const newGrp = (this._assignGroupCatalog || []).find((g) => g.grupo_id === grpId);
+        if (!newGrp) {
+            window.ui?.showNotification('El grupo seleccionado no es válido.', 'error');
+            return;
+        }
+
+        this._assignGroupPendingConfirm = { unidadId: u.id, nuevoGrupoId: newGrp.grupo_id, motivo, newGrp };
+
+        const normAnt = ctx.normativaActual;
+        const encAntTxt = normAnt && normAnt.configurada
+            ? `${normAnt.etiqueta_publica || normAnt.regimen_normativo} (${this._formatPeriodosTxt(normAnt.periodos_autorizados_anios)})`
+            : 'Sin configuración normativa activa';
+        const encNuevoTxt = newGrp.es_cooperativa
+            ? 'Cooperativa — No sujeto a alquiler municipal (sin períodos)'
+            : (newGrp.configurada
+                ? `${newGrp.etiqueta_publica || 'Temporario municipal'} (${this._formatPeriodosTxt(newGrp.periodos_autorizados_anios)} · ${newGrp.ordenanza_referencia || 'Ord. 2699/25'} Art. 41)`
+                : 'Sin configuración normativa activa');
+
+        const confirmBox = document.getElementById('agrup-confirm-box');
+        if (confirmBox) {
+            confirmBox.className = 'agrup-confirm-card';
+            confirmBox.innerHTML = `
+                <div style="font-weight:700; color:var(--primary);"><i class="fa-solid fa-clipboard-check"></i> Confirmación explícita requerida antes de guardar</div>
+                <div class="agrup-confirm-grid">
+                    <div><span class="text-muted">Unidad funeraria:</span> <strong>Nicho N° ${this.esc(u.numero_original || 'S/N')}</strong> <code>${this.esc(u.codigo_interno || '')}</code></div>
+                    <div><span class="text-muted">Sector:</span> <strong>${this.esc(u.sector?.nombre || newGrp.sector_nombre || 'Galerías de Nicheras')}</strong></div>
+                    <div><span class="text-muted">Grupo anterior:</span> <strong>${this.esc(u.grupo ? `${u.grupo.codigo} (${u.grupo.nombre})` : 'Sin grupo asignado')}</strong></div>
+                    <div><span class="text-muted">Nuevo grupo:</span> <strong>${this.esc(newGrp.codigo)} (${this.esc(newGrp.nombre)})</strong></div>
+                    <div><span class="text-muted">Encuadre anterior:</span> ${this.esc(encAntTxt)}</div>
+                    <div><span class="text-muted">Nuevo encuadre:</span> <strong>${this.esc(encNuevoTxt)}</strong></div>
+                    <div style="grid-column:1/-1;"><span class="text-muted">Motivo (auditoría):</span> ${this.esc(motivo)}</div>
+                </div>
+            `;
+            confirmBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        const prevBtn = document.getElementById('agrup-preview-btn');
+        if (prevBtn) prevBtn.classList.add('hidden');
+        const execBtn = document.getElementById('agrup-execute-btn');
+        if (execBtn) execBtn.classList.remove('hidden');
+    }
+
+    async executeAssignGroup() {
+        if (!this.isAdmin() || !this._assignGroupPendingConfirm || this._assignGroupSubmitting) return;
+        const { unidadId, nuevoGrupoId, motivo } = this._assignGroupPendingConfirm;
+        const execBtn = document.getElementById('agrup-execute-btn');
+
+        this._assignGroupSubmitting = true;
+        if (execBtn) execBtn.disabled = true;
+
+        try {
+            const res = await window.supabaseGateway.execute(
+                (client) => client.rpc('asignar_grupo_unidad', {
+                    p_unidad_id: unidadId,
+                    p_nuevo_grupo_id: nuevoGrupoId,
+                    p_motivo: motivo
+                }),
+                { requireAuth: true }
+            );
+            const info = res.data || {};
+            const warns = Array.isArray(info.advertencias) ? info.advertencias : [];
+            window.ui?.showNotification(
+                `Grupo ${info.grupo_nuevo_codigo || ''} asignado correctamente a la unidad N° ${info.numero_original || ''} (operación auditada).`,
+                warns.length ? 'warning' : 'success'
+            );
+            window.ui?.closeModal('modal-asignar-grupo');
+
+            // Refrescar ficha de unidad, padrón e indicadores de concesiones
+            await this.openUnitDetail(unidadId);
+            await this.refreshView();
+            if (window.concesionesManager && typeof window.concesionesManager._refreshAfterMutation === 'function') {
+                await window.concesionesManager._refreshAfterMutation();
+            }
+            window.ui?.loadAuthenticatedSummary?.(true);
+        } catch (err) {
+            window.ui?.showNotification(window.supabaseGateway.normalizeError(err).message, 'error');
+        } finally {
+            this._assignGroupSubmitting = false;
+            if (execBtn) execBtn.disabled = false;
         }
     }
 }

@@ -314,6 +314,8 @@ class AppUI {
         if (modal) {
             modal.classList.add('hidden');
             modal.style.setProperty('display', 'none', 'important');
+            modal.style.opacity = '';
+            modal.style.pointerEvents = '';
         }
     }
 
@@ -321,6 +323,8 @@ class AppUI {
         document.querySelectorAll('.modal-backdrop').forEach((modal) => {
             modal.classList.add('hidden');
             modal.style.setProperty('display', 'none', 'important');
+            modal.style.opacity = '';
+            modal.style.pointerEvents = '';
         });
         this._modalZIndex = 1050;
     }
@@ -328,10 +332,14 @@ class AppUI {
     openModal(modalId) {
         const modal = document.getElementById(modalId);
         if (modal) {
-            this._modalZIndex = Math.max(this._modalZIndex || 1050, 1050) + 5;
+            this._modalZIndex = Math.max(this._modalZIndex || 1055, 1055) + 5;
             modal.style.zIndex = String(this._modalZIndex);
             modal.classList.remove('hidden');
             modal.style.setProperty('display', 'flex', 'important');
+            modal.style.opacity = '1';
+            modal.style.pointerEvents = 'auto';
+            const body = modal.querySelector('.modal-body');
+            if (body) body.scrollTop = 0;
         }
     }
 

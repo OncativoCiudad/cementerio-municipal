@@ -14,7 +14,7 @@
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="css/styles.css?v=4.4.1">
+    <link rel="stylesheet" href="css/styles.css?v=4.4.2">
 </head>
 <body>
     <!-- PANTALLA DE INICIO DE SESIÓN SEGURA (SUPABASE AUTH — SIN REGISTRO PÚBLICO) -->
@@ -528,8 +528,8 @@
                             <p>Padrón paginado de las 4.414 concesiones con encuadre normativo (Ord. N.º 2699/25 Art. 41 — Tarifaria 2026), exclusión del Grupo 28 (Cooperativa), cálculo en fecha local de Argentina y exportación CSV.</p>
                         </div>
                         <div class="pane-controls" style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-                            <button type="button" class="btn btn-outline btn-sm" id="btn-concesiones-normativa" onclick="concesionesManager.openNormativaModal()" title="Consultar y gestionar períodos autorizados por grupo (Ord. 2699/25 Art. 41)">
-                                <i class="fa-solid fa-scale-balanced"></i> Normativa (Ord. 2699/25)
+                            <button type="button" class="btn btn-normativa-trigger btn-sm" id="btn-concesiones-normativa" onclick="concesionesManager.openNormativaModal(event)" title="Consultar y gestionar la Configuración Normativa (Ord. N.º 2699/25 — Art. 41 — Tarifaria 2026)">
+                                <i class="fa-solid fa-scale-balanced"></i> Configuración Normativa
                             </button>
                             <button type="button" class="btn btn-outline btn-sm" onclick="concesionesManager.clearFilters()">
                                 <i class="fa-solid fa-filter-circle-xmark"></i> Limpiar Filtros
@@ -818,6 +818,9 @@
                         <div class="form-group">
                             <label for="uform-grupo-id">Grupo / Galería:</label>
                             <select id="uform-grupo-id" class="form-control"></select>
+                            <small id="uform-grupo-readonly-note" class="text-muted hidden" style="display:block; margin-top:4px; font-size:0.78rem;">
+                                Para asignar o corregir el grupo físico de un nicho existente, utilizá <strong>Asignar / Editar grupo</strong> desde la Ficha de Unidad Funeraria (exclusivo Administrador, con vista previa normativa y auditoría).
+                            </small>
                         </div>
                         <div class="form-group">
                             <label for="uform-zona-original">Zona original:</label>
@@ -1679,11 +1682,11 @@
         </div>
     </div>
 
-    <!-- MODAL ETAPA 4.4.1: CONFIGURACIÓN NORMATIVA MUNICIPAL (CONSULTA TODOS / EDICIÓN SOLO ADMIN) -->
+    <!-- MODAL ETAPA 4.4.1 / 4.4.2: CONFIGURACIÓN NORMATIVA MUNICIPAL (CONSULTA TODOS / EDICIÓN SOLO ADMIN) -->
     <div id="modal-normativa-admin" class="modal-backdrop hidden" style="z-index: 1055;">
-        <div class="modal-content modal-lg" style="max-width: 960px; max-height: 92vh; display:flex; flex-direction:column;">
+        <div class="modal-content modal-lg" style="max-width: 1060px; max-height: 92vh; display:flex; flex-direction:column;">
             <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap;">
-                <h3 style="margin:0;"><i class="fa-solid fa-scale-balanced" style="color:#0284c7;"></i> Configuración Normativa de Concesiones (Ord. N.º 2699/25 Art. 41)</h3>
+                <h3 style="margin:0;"><i class="fa-solid fa-scale-balanced" style="color:#0284c7;"></i> Configuración Normativa de Concesiones (Ord. N.º 2699/25 — Art. 41)</h3>
                 <button type="button" class="btn-close" onclick="ui.closeModal('modal-normativa-admin')">&times;</button>
             </div>
             <div class="modal-body" style="overflow-y:auto;">
@@ -1744,31 +1747,139 @@
                     </form>
                 </div>
 
+                <!-- Barra de filtros combinables de Configuración Normativa (Etapa 4.4.2) -->
+                <div class="norm-filters-bar" id="norm-filters-bar">
+                    <div class="norm-filter-search-wrap">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                        <input type="text" id="norm-filter-search" class="form-control" placeholder="Filtrar por grupo (ej. G-12, G-27, G-28, G-30) o texto..." autocomplete="off">
+                    </div>
+                    <select id="norm-filter-categoria" class="form-control" title="Filtrar por categoría de unidad">
+                        <option value="">Todas las categorías</option>
+                        <option value="nicho">Nicho (Grupos G-01..G-30)</option>
+                        <option value="panteon">Panteón</option>
+                        <option value="nichera">Nichera</option>
+                        <option value="tumulo">Túmulo</option>
+                        <option value="parcela">Parcela</option>
+                        <option value="otra">Otra</option>
+                        <option value="sin_especificar">Sin especificar</option>
+                    </select>
+                    <select id="norm-filter-regimen" class="form-control" title="Filtrar por régimen normativo">
+                        <option value="">Todos los regímenes</option>
+                        <option value="temporario_municipal">Temporario municipal</option>
+                        <option value="perpetuo">Perpetuo</option>
+                        <option value="cooperativa_no_municipal">Cooperativa — No sujeto a alquiler municipal</option>
+                    </select>
+                    <select id="norm-filter-anio" class="form-control" title="Filtrar por año de vigencia">
+                        <option value="">Todos los años</option>
+                    </select>
+                    <button type="button" id="norm-filter-clear" class="btn btn-outline btn-sm" onclick="concesionesManager.clearNormativaFilters()" title="Limpiar filtros de normativa">
+                        <i class="fa-solid fa-filter-circle-xmark"></i> Limpiar
+                    </button>
+                </div>
+
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">
-                    <label class="padron-check-label">
-                        <input type="checkbox" id="norm-show-history" onchange="concesionesManager.loadNormativaTable()">
-                        <span>Mostrar historial de versiones anteriores</span>
-                    </label>
+                    <div style="display:flex; align-items:center; gap:0.85rem; flex-wrap:wrap;">
+                        <strong id="norm-summary-counter" class="text-sm"></strong>
+                        <label class="padron-check-label">
+                            <input type="checkbox" id="norm-show-history" onchange="concesionesManager.loadNormativaTable()">
+                            <span>Mostrar historial de versiones anteriores</span>
+                        </label>
+                    </div>
                     <small id="norm-role-badge" class="text-muted"></small>
                 </div>
 
                 <div id="norm-table-container"></div>
             </div>
             <div class="modal-footer">
+                <button type="button" class="btn btn-outline btn-sm" onclick="concesionesManager.loadNormativaTable()" title="Recargar configuración normativa desde PostgreSQL">
+                    <i class="fa-solid fa-rotate"></i> Actualizar
+                </button>
                 <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-normativa-admin')">Cerrar</button>
             </div>
         </div>
     </div>
 
+    <!-- MODAL ETAPA 4.4.2: ASIGNACIÓN / CORRECCIÓN DE GRUPO DE NICHO (EXCLUSIVO ADMINISTRADOR) -->
+    <div id="modal-asignar-grupo" class="modal-backdrop hidden" style="z-index: 1060;">
+        <div class="modal-content modal-lg" style="max-width: 780px; max-height: 92vh; display:flex; flex-direction:column;">
+            <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem;">
+                <h3 id="agrup-modal-title" style="margin:0;"><i class="fa-solid fa-layer-group" style="color:#0284c7;"></i> Asignar / Editar Grupo de Nicho</h3>
+                <button type="button" class="btn-close" onclick="ui.closeModal('modal-asignar-grupo')">&times;</button>
+            </div>
+            <form id="form-asignar-grupo" onsubmit="padronManager.onAssignGroupSubmit(event)" style="display:flex; flex-direction:column; flex:1 1 auto; min-height:0; overflow:hidden;">
+                <div class="modal-body" style="flex:1 1 auto; min-height:0; overflow-y:auto;">
+                    <div class="conc-legal-note" style="margin-bottom:0.85rem;">
+                        <i class="fa-solid fa-shield-halved"></i>
+                        <div>
+                            <strong>Operación exclusiva del Administrador (auditada en PostgreSQL):</strong> asigna o corrige la ubicación física del nicho según su galería real.
+                            <strong>No modifica titulares, fallecidos, ocupaciones, movimientos, fotografías, fechas ni regímenes históricos de concesiones.</strong>
+                            No convierte automáticamente concesiones perpetuas históricas en temporarias.
+                        </div>
+                    </div>
+
+                    <!-- Resumen actual de la unidad -->
+                    <div id="agrup-unit-summary" class="detail-subcard" style="margin-bottom:0.9rem;"></div>
+
+                    <!-- Selector real desde Supabase con búsqueda y orden numérico -->
+                    <div class="detail-subcard" style="margin-bottom:0.9rem;">
+                        <h4 style="margin:0 0 0.6rem 0; font-size:0.92rem;">
+                            <i class="fa-solid fa-magnifying-glass-location" style="color:#0284c7;"></i> Selección de Grupo / Galería (catálogo oficial Supabase)
+                        </h4>
+                        <div class="form-grid-2">
+                            <div class="form-group">
+                                <label for="agrup-search">Buscar grupo (código, número o Cooperativa):</label>
+                                <input type="text" id="agrup-search" class="form-control" placeholder="Ej. 12, G-27, 28, Cooperativa, 30..." autocomplete="off" oninput="padronManager.filterAssignGroupOptions()">
+                            </div>
+                            <div class="form-group">
+                                <label for="agrup-select">Grupo / Galería de destino *:</label>
+                                <select id="agrup-select" class="form-control" required onchange="padronManager.onAssignGroupSelectionChange()">
+                                    <option value="">Cargando grupos desde Supabase...</option>
+                                </select>
+                            </div>
+                        </div>
+                        <small class="text-muted">La asignación debe corresponder a la ubicación física real de la unidad. Los grupos se ordenan numéricamente desde <code>grupos_galerias</code> (contemplando futuras altas como G-27B y G-29B).</small>
+                    </div>
+
+                    <!-- Vista previa automática del encuadre normativo del grupo seleccionado -->
+                    <div id="agrup-normativa-preview" class="hidden" style="margin-bottom:0.9rem;"></div>
+
+                    <!-- Advertencias administrativas sobre posibles incompatibilidades -->
+                    <div id="agrup-warnings-box" class="hidden" style="margin-bottom:0.9rem;"></div>
+
+                    <!-- Motivo obligatorio para auditoría -->
+                    <div class="form-group" style="margin-bottom:0.75rem;">
+                        <label for="agrup-motivo">Motivo de la asignación o corrección (obligatorio para auditoría) *:</label>
+                        <textarea id="agrup-motivo" class="form-control" rows="2" required minlength="5" placeholder="Ej. Verificación física en Galería 12 según registro municipal / relevamiento de campo." oninput="padronManager.resetAssignGroupConfirm()"></textarea>
+                    </div>
+
+                    <!-- Bloque de vista previa comparativa y confirmación explícita -->
+                    <div id="agrup-confirm-box" class="hidden" style="margin-top:0.75rem;"></div>
+                </div>
+                <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+                    <small class="text-muted">Requiere confirmación explícita antes de guardar en PostgreSQL.</small>
+                    <div style="display:flex; gap:0.5rem;">
+                        <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-asignar-grupo')">Cancelar</button>
+                        <button type="submit" id="agrup-preview-btn" class="btn btn-outline">
+                            <i class="fa-solid fa-eye"></i> Revisar y Confirmar
+                        </button>
+                        <button type="button" id="agrup-execute-btn" class="btn btn-primary hidden" onclick="padronManager.executeAssignGroup()">
+                            <i class="fa-solid fa-check-double"></i> Confirmar Asignación de Grupo
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- SDK Oficial de Supabase v2 (sin claves privilegiadas, sin Google Sheets ni GViz) -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-    <script src="js/supabaseConfig.js?v=4.4.1"></script>
-    <script src="js/supabaseClient.js?v=4.4.1"></script>
-    <script src="js/storageService.js?v=4.4.1"></script>
-    <script src="js/auth.js?v=4.4.1"></script>
-    <script src="js/padronManager.js?v=4.4.1"></script>
-    <script src="js/fallecidosManager.js?v=4.4.1"></script>
-    <script src="js/concesionesManager.js?v=4.4.1"></script>
-    <script src="js/app.js?v=4.4.1"></script>
+    <script src="js/supabaseConfig.js?v=4.4.2"></script>
+    <script src="js/supabaseClient.js?v=4.4.2"></script>
+    <script src="js/storageService.js?v=4.4.2"></script>
+    <script src="js/auth.js?v=4.4.2"></script>
+    <script src="js/padronManager.js?v=4.4.2"></script>
+    <script src="js/fallecidosManager.js?v=4.4.2"></script>
+    <script src="js/concesionesManager.js?v=4.4.2"></script>
+    <script src="js/app.js?v=4.4.2"></script>
 </body>
 </html>
