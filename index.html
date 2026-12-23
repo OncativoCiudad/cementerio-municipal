@@ -14,7 +14,7 @@
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="css/styles.css?v=4.4">
+    <link rel="stylesheet" href="css/styles.css?v=4.4.1">
 </head>
 <body>
     <!-- PANTALLA DE INICIO DE SESIÓN SEGURA (SUPABASE AUTH — SIN REGISTRO PÚBLICO) -->
@@ -323,6 +323,7 @@
                             <select id="padron-filter-estado" class="form-control">
                                 <option value="">Todos los vencimientos</option>
                                 <option value="perpetuo">Perpetuo</option>
+                                <option value="cooperativa_no_municipal">Cooperativa (Grupo 28)</option>
                                 <option value="vigente">Vigente</option>
                                 <option value="proximo_vencer">Próximo a vencer</option>
                                 <option value="vencido">Vencido</option>
@@ -519,14 +520,17 @@
                     </div>
                 </section>
 
-                <!-- PESTAÑA ACTIVA ETAPA 4.4: CONCESIONES, ALQUILERES Y VENCIMIENTOS -->
+                <!-- PESTAÑA ACTIVA ETAPA 4.4 / 4.4.1: CONCESIONES, ALQUILERES Y VENCIMIENTOS -->
                 <section id="tab-alquileres" class="tab-content" style="display:none;">
                     <div class="pane-header">
                         <div class="pane-title">
                             <h2><i class="fa-solid fa-clock" style="color:#f97316;"></i> Concesiones, Alquileres y Vencimientos</h2>
-                            <p>Padrón paginado de las 4.414 concesiones con cálculo dinámico de vencimientos en fecha local de Argentina, renovaciones auditadas y exportación CSV.</p>
+                            <p>Padrón paginado de las 4.414 concesiones con encuadre normativo (Ord. N.º 2699/25 Art. 41 — Tarifaria 2026), exclusión del Grupo 28 (Cooperativa), cálculo en fecha local de Argentina y exportación CSV.</p>
                         </div>
                         <div class="pane-controls" style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                            <button type="button" class="btn btn-outline btn-sm" id="btn-concesiones-normativa" onclick="concesionesManager.openNormativaModal()" title="Consultar y gestionar períodos autorizados por grupo (Ord. 2699/25 Art. 41)">
+                                <i class="fa-solid fa-scale-balanced"></i> Normativa (Ord. 2699/25)
+                            </button>
                             <button type="button" class="btn btn-outline btn-sm" onclick="concesionesManager.clearFilters()">
                                 <i class="fa-solid fa-filter-circle-xmark"></i> Limpiar Filtros
                             </button>
@@ -557,29 +561,38 @@
                         <div class="conc-filters-grid">
                             <select id="concesiones-filter-estado" class="form-control" title="Estado administrativo calculado (fecha Argentina)">
                                 <option value="">Todos los estados</option>
-                                <option value="vigente">Temporal vigente (&gt; 30 días)</option>
-                                <option value="proximo_vencer">Próximo a vencer (≤ 30 días)</option>
-                                <option value="vencido">Vencida</option>
+                                <option value="vigente">Temporaria vigente (&gt; 30 días)</option>
+                                <option value="proximo_vencer">Próxima a vencer (≤ 30 días)</option>
+                                <option value="vencido">Temporaria vencida</option>
                                 <option value="perpetuo">Perpetua</option>
-                                <option value="sin_fecha_definida">Sin fecha de vencimiento</option>
+                                <option value="cooperativa_no_municipal">Cooperativa — No sujeto a alquiler municipal (G-28)</option>
+                                <option value="sin_fecha_definida">Temporaria sin fecha informada</option>
                                 <option value="dato_invalido">Fecha inválida (revisar)</option>
                                 <option value="finalizado">Finalizada (histórica)</option>
                             </select>
 
-                            <select id="concesiones-filter-ventana" class="form-control" title="Filtro operativo por ventana de vencimiento">
+                            <select id="concesiones-filter-regimen-normativo" class="form-control" title="Encuadre normativo municipal (Ord. 2699/25 Art. 41)">
+                                <option value="">Todos los encuadres normativos</option>
+                                <option value="temporario_municipal">Temporario municipal (Nichos)</option>
+                                <option value="perpetuo">Régimen perpetuo (Panteón/Nichera/Túmulo)</option>
+                                <option value="cooperativa_no_municipal">Cooperativa — No sujeto a alquiler municipal</option>
+                                <option value="sin_configuracion">Sin configuración normativa (revisar)</option>
+                            </select>
+
+                            <select id="concesiones-filter-ventana" class="form-control" title="Filtro operativo por ventana de vencimiento (excluye perpetuas y Grupo 28)">
                                 <option value="">Todas las ventanas</option>
                                 <option value="30">Vencen en próximos 30 días</option>
                                 <option value="60">Vencen en próximos 60 días</option>
                                 <option value="90">Vencen en próximos 90 días</option>
                             </select>
 
-                            <select id="concesiones-filter-regimen" class="form-control" title="Régimen de concesión">
-                                <option value="">Todos los regímenes</option>
+                            <select id="concesiones-filter-regimen" class="form-control" title="Régimen histórico registrado en el padrón">
+                                <option value="">Todos los regímenes históricos</option>
                                 <option value="alquilado">Alquilado</option>
                                 <option value="perpetuo">Perpetuo</option>
                                 <option value="prestado">Prestado</option>
                                 <option value="concesion_temporal">Concesión temporal</option>
-                                <option value="desconocido_ambiguo">Desconocido o ambiguo</option>
+                                <option value="desconocido_ambiguo">Desconocido o ambiguo (excl. G-28)</option>
                                 <option value="otro">Otro</option>
                                 <option value="desconocido">Desconocido</option>
                             </select>
@@ -1389,9 +1402,9 @@
         </div>
     </div>
 
-    <!-- MODAL ETAPA 4.4: ALTA / EDICIÓN ADMINISTRATIVA DE CONCESIÓN -->
+    <!-- MODAL ETAPA 4.4 / 4.4.1: ALTA / EDICIÓN ADMINISTRATIVA DE CONCESIÓN (CON ENCUADRE NORMATIVO) -->
     <div id="modal-concesion-form" class="modal-backdrop hidden" style="z-index: 1040;">
-        <div class="modal-content fform-modal-content" style="max-width: 680px;">
+        <div class="modal-content fform-modal-content" style="max-width: 700px;">
             <div class="modal-header">
                 <h3 id="concesion-form-title"><i class="fa-solid fa-file-circle-plus"></i> Nueva Concesión Administrativa</h3>
                 <button type="button" class="btn-close" onclick="ui.closeModal('modal-concesion-form')">&times;</button>
@@ -1409,41 +1422,48 @@
                         <label for="cform-unidad-search">Unidad funeraria (sin concesión vigente) *:</label>
                         <div id="cform-selected-unit-box"></div>
                         <div id="cform-unidad-search-wrap">
-                            <input type="text" id="cform-unidad-search" class="form-control" placeholder="Buscar por N° de unidad, código interno o sector..." autocomplete="off">
+                            <input type="text" id="cform-unidad-search" class="form-control" placeholder="Buscar por N° de unidad, código interno, categoría o grupo..." autocomplete="off">
                             <div id="cform-unit-results" class="titular-pick-list" style="margin-top:0.45rem;"></div>
                         </div>
                     </div>
 
-                    <div class="form-grid-2">
+                    <!-- Banner dinámico con el encuadre normativo de la unidad seleccionada -->
+                    <div id="cform-normativa-banner" class="hidden" style="margin-bottom:0.85rem;"></div>
+
+                    <div id="cform-fields-grid" class="form-grid-2">
                         <div class="form-group" id="cform-regimen-wrap">
-                            <label for="cform-regimen">Régimen de concesión *:</label>
+                            <label for="cform-regimen">Régimen aplicable (según normativa):</label>
                             <select id="cform-regimen" class="form-control">
-                                <option value="alquilado">Alquilado</option>
-                                <option value="concesion_temporal">Concesión temporal</option>
+                                <option value="alquilado">Alquilado (Temporario municipal)</option>
+                                <option value="concesion_temporal">Concesión temporal municipal</option>
                                 <option value="perpetuo">Perpetuo (sin vencimiento)</option>
-                                <option value="prestado">Prestado</option>
-                                <option value="otro">Otro</option>
-                                <option value="desconocido">Desconocido</option>
                             </select>
                         </div>
 
-                        <div class="form-group">
-                            <label for="cform-fecha-inicio">Fecha de inicio (opcional):</label>
+                        <div class="form-group" id="cform-fecha-inicio-wrap">
+                            <label for="cform-fecha-inicio">Fecha de inicio *:</label>
                             <input type="date" id="cform-fecha-inicio" class="form-control">
                         </div>
 
+                        <div class="form-group" id="cform-periodo-wrap">
+                            <label for="cform-periodo-anios">Período autorizado (según grupo — Ord. 2699/25 Art. 41) *:</label>
+                            <select id="cform-periodo-anios" class="form-control"></select>
+                            <small id="cform-periodo-hint" class="text-muted"></small>
+                        </div>
+
                         <div class="form-group" id="cform-venc-wrap">
-                            <label for="cform-fecha-venc">Fecha de vencimiento (opcional, no inventar si se desconoce):</label>
-                            <input type="date" id="cform-fecha-venc" class="form-control">
+                            <label for="cform-fecha-venc">Fecha de vencimiento (calculada automáticamente):</label>
+                            <input type="date" id="cform-fecha-venc" class="form-control" readonly>
+                            <small class="text-muted">Calculada en años calendario desde la fecha de inicio. No editable en alta ordinaria.</small>
+                        </div>
+
+                        <div class="form-group" id="cform-plazo-wrap">
+                            <label for="cform-plazo">Descripción administrativa del plazo (opcional):</label>
+                            <input type="text" id="cform-plazo" class="form-control" placeholder="Se completa automáticamente con el período y ordenanza">
                         </div>
 
                         <div class="form-group">
-                            <label for="cform-plazo">Plazo otorgado (opcional, texto libre):</label>
-                            <input type="text" id="cform-plazo" class="form-control" placeholder="Ej. 5 años, 10 años, prórroga anual...">
-                        </div>
-
-                        <div class="form-group">
-                            <label for="cform-expediente">Expediente / Resolución / Recibo:</label>
+                            <label for="cform-expediente">Expediente / Resolución / Referencia administrativa:</label>
                             <input type="text" id="cform-expediente" class="form-control" placeholder="Ej. Exp. 1234/2026">
                         </div>
 
@@ -1456,7 +1476,7 @@
 
                         <div class="form-group" id="cform-motivo-wrap" style="grid-column:1/-1;">
                             <label for="cform-motivo">Motivo / Referencia del alta (opcional):</label>
-                            <input type="text" id="cform-motivo" class="form-control" placeholder="Por defecto: Alta administrativa de concesión">
+                            <input type="text" id="cform-motivo" class="form-control" placeholder="Por defecto: Alta administrativa de concesión conforme a normativa vigente">
                         </div>
 
                         <div class="form-group" style="grid-column:1/-1; margin-bottom:0;">
@@ -1473,60 +1493,72 @@
         </div>
     </div>
 
-    <!-- MODAL ETAPA 4.4: RENOVACIÓN / PRÓRROGA DE CONCESIÓN TEMPORAL (CON PREVIEW Y CONFIRMACIÓN) -->
+    <!-- MODAL ETAPA 4.4 / 4.4.1: RENOVACIÓN NORMATIVA DESDE FECHA EFECTIVA (CON PREVIEW Y CONFIRMACIÓN) -->
     <div id="modal-concesion-renovar" class="modal-backdrop hidden" style="z-index: 1045;">
-        <div class="modal-content fform-modal-content" style="max-width: 720px;">
+        <div class="modal-content fform-modal-content" style="max-width: 760px;">
             <div class="modal-header">
-                <h3><i class="fa-solid fa-rotate" style="color:#f97316;"></i> Renovar / Prorrogar Concesión Temporal</h3>
+                <h3><i class="fa-solid fa-rotate" style="color:#f97316;"></i> Renovar Concesión Temporaria (Ord. 2699/25 Art. 41)</h3>
                 <button type="button" class="btn-close" onclick="ui.closeModal('modal-concesion-renovar')">&times;</button>
             </div>
             <form id="form-concesion-renovar" class="fform-modal-form" onsubmit="concesionesManager.prepareRenewConfirmation(event)">
                 <div class="modal-body fform-modal-body">
+                    <!-- Bloque 1: Información de la concesión anterior -->
                     <div id="crenew-preview-box"></div>
 
-                    <div class="form-grid-2">
-                        <div class="form-group">
-                            <label for="crenew-tipo-evento">Tipo de trámite *:</label>
-                            <select id="crenew-tipo-evento" class="form-control" required>
-                                <option value="renovacion">Renovación</option>
-                                <option value="prorroga">Prórroga</option>
-                                <option value="regularizacion">Regularización de vencimiento</option>
-                            </select>
-                        </div>
+                    <!-- Bloque 2: Información de la nueva concesión -->
+                    <div id="crenew-norm-block-alert" class="hidden" style="margin-bottom:0.85rem;"></div>
 
-                        <div class="form-group">
-                            <label for="crenew-fecha-tramite">Fecha efectiva del trámite *:</label>
-                            <input type="date" id="crenew-fecha-tramite" class="form-control" required>
-                        </div>
+                    <div id="crenew-new-fields" class="detail-subcard" style="margin-bottom:0.85rem;">
+                        <h5 style="margin:0 0 0.65rem 0; font-size:0.92rem; display:flex; align-items:center; gap:0.45rem;">
+                            <i class="fa-solid fa-calendar-plus" style="color:#0284c7;"></i> Información de la nueva concesión
+                        </h5>
+                        <div class="form-grid-2">
+                            <div class="form-group">
+                                <label for="crenew-fecha-inicio-nueva">Fecha de inicio de la renovación (efectiva) *:</label>
+                                <input type="date" id="crenew-fecha-inicio-nueva" class="form-control" required>
+                                <small class="text-muted">Precargada con la fecha actual de Argentina. El nuevo período comienza desde esta fecha, no desde el vencimiento anterior.</small>
+                            </div>
 
-                        <div class="form-group">
-                            <label for="crenew-fecha-inicio-nueva">Nueva fecha de inicio (opcional):</label>
-                            <input type="date" id="crenew-fecha-inicio-nueva" class="form-control">
-                        </div>
+                            <div class="form-group">
+                                <label for="crenew-periodo-anios">Período autorizado según el grupo *:</label>
+                                <select id="crenew-periodo-anios" class="form-control" required></select>
+                                <small id="crenew-periodo-hint" class="text-muted"></small>
+                            </div>
 
-                        <div class="form-group">
-                            <label for="crenew-fecha-venc-nueva">Nueva fecha de vencimiento *:</label>
-                            <input type="date" id="crenew-fecha-venc-nueva" class="form-control" required>
-                        </div>
+                            <div class="form-group">
+                                <label for="crenew-fecha-venc-nueva">Nueva fecha de vencimiento (automática):</label>
+                                <input type="date" id="crenew-fecha-venc-nueva" class="form-control" readonly required>
+                                <small class="text-muted">Fórmula: Fecha de inicio + período autorizado en años calendario (ajuste a último día válido en años bisiestos).</small>
+                            </div>
 
-                        <div class="form-group">
-                            <label for="crenew-plazo">Plazo otorgado (opcional, sin duración asumida):</label>
-                            <input type="text" id="crenew-plazo" class="form-control" placeholder="Ej. 5 años según ordenanza vigente...">
-                        </div>
+                            <div class="form-group">
+                                <label for="crenew-normativa-ref">Referencia normativa aplicable:</label>
+                                <input type="text" id="crenew-normativa-ref" class="form-control" readonly>
+                            </div>
 
-                        <div class="form-group">
-                            <label for="crenew-expediente">Expediente / Recibo / Resolución:</label>
-                            <input type="text" id="crenew-expediente" class="form-control" placeholder="Ej. Exp. 2026-...">
-                        </div>
+                            <div class="form-group">
+                                <label for="crenew-tipo-evento">Tipo de trámite *:</label>
+                                <select id="crenew-tipo-evento" class="form-control" required>
+                                    <option value="renovacion">Renovación</option>
+                                    <option value="prorroga">Prórroga</option>
+                                    <option value="regularizacion">Regularización de vencimiento</option>
+                                </select>
+                            </div>
 
-                        <div class="form-group" style="grid-column:1/-1;">
-                            <label for="crenew-motivo">Motivo administrativo *:</label>
-                            <input type="text" id="crenew-motivo" class="form-control" required placeholder="Ej. Renovación de alquiler solicitada por titular">
-                        </div>
+                            <div class="form-group">
+                                <label for="crenew-expediente">Expediente / Referencia administrativa:</label>
+                                <input type="text" id="crenew-expediente" class="form-control" placeholder="Ej. Exp. 2026-...">
+                            </div>
 
-                        <div class="form-group" style="grid-column:1/-1; margin-bottom:0;">
-                            <label for="crenew-observaciones">Observaciones (opcional):</label>
-                            <textarea id="crenew-observaciones" class="form-control" rows="2"></textarea>
+                            <div class="form-group" style="grid-column:1/-1;">
+                                <label for="crenew-motivo">Motivo administrativo (opcional):</label>
+                                <input type="text" id="crenew-motivo" class="form-control" placeholder="Ej. Renovación de alquiler solicitada por titular">
+                            </div>
+
+                            <div class="form-group" style="grid-column:1/-1; margin-bottom:0;">
+                                <label for="crenew-observaciones">Observaciones administrativas (opcional):</label>
+                                <textarea id="crenew-observaciones" class="form-control" rows="2"></textarea>
+                            </div>
                         </div>
                     </div>
 
@@ -1535,7 +1567,7 @@
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-concesion-renovar')">Cancelar</button>
                     <button type="submit" id="crenew-btn-review" class="btn btn-primary">
-                        <i class="fa-solid fa-clipboard-check"></i> Revisar y Confirmar
+                        <i class="fa-solid fa-clipboard-check"></i> Vista Previa y Confirmar
                     </button>
                     <button type="button" id="crenew-btn-confirm-exec" class="btn btn-primary" style="display:none; background:#059669;" onclick="concesionesManager.executeConfirmedRenew()">
                         <i class="fa-solid fa-check-double"></i> Confirmar Renovación
@@ -1545,9 +1577,9 @@
         </div>
     </div>
 
-    <!-- MODAL ETAPA 4.4: OPERACIÓN ADMINISTRATIVA SENSIBLE (SOLO ADMINISTRADOR) -->
+    <!-- MODAL ETAPA 4.4 / 4.4.1: OPERACIÓN ADMINISTRATIVA SENSIBLE (SOLO ADMINISTRADOR) -->
     <div id="modal-concesion-admin-op" class="modal-backdrop hidden" style="z-index: 1050;">
-        <div class="modal-content fform-modal-content" style="max-width: 640px;">
+        <div class="modal-content fform-modal-content" style="max-width: 660px;">
             <div class="modal-header">
                 <h3 id="cadm-modal-title"><i class="fa-solid fa-shield-halved"></i> Operación Administrativa (Solo Admin)</h3>
                 <button type="button" class="btn-close" onclick="ui.closeModal('modal-concesion-admin-op')">&times;</button>
@@ -1555,6 +1587,7 @@
             <form id="form-concesion-admin-op" class="fform-modal-form" onsubmit="concesionesManager.prepareAdminOpConfirmation(event)">
                 <div class="modal-body fform-modal-body">
                     <div id="cadm-summary-box" class="detail-subcard" style="margin-bottom:0.85rem;"></div>
+                    <div id="cadm-normativa-banner" class="hidden" style="margin-bottom:0.85rem;"></div>
 
                     <div id="cadm-finalizacion-alert" class="fform-exceptional-alert" style="display:none; margin-bottom:0.85rem;">
                         <i class="fa-solid fa-triangle-exclamation"></i>
@@ -1584,6 +1617,11 @@
                         <div class="form-group" id="cadm-fecha-inicio-wrap">
                             <label for="cadm-fecha-inicio">Fecha de inicio:</label>
                             <input type="date" id="cadm-fecha-inicio" class="form-control">
+                        </div>
+
+                        <div class="form-group" id="cadm-periodo-wrap" style="display:none;">
+                            <label for="cadm-periodo-anios">Período autorizado (según grupo) *:</label>
+                            <select id="cadm-periodo-anios" class="form-control"></select>
                         </div>
 
                         <div class="form-group" id="cadm-fecha-venc-wrap">
@@ -1641,15 +1679,96 @@
         </div>
     </div>
 
+    <!-- MODAL ETAPA 4.4.1: CONFIGURACIÓN NORMATIVA MUNICIPAL (CONSULTA TODOS / EDICIÓN SOLO ADMIN) -->
+    <div id="modal-normativa-admin" class="modal-backdrop hidden" style="z-index: 1055;">
+        <div class="modal-content modal-lg" style="max-width: 960px; max-height: 92vh; display:flex; flex-direction:column;">
+            <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+                <h3 style="margin:0;"><i class="fa-solid fa-scale-balanced" style="color:#0284c7;"></i> Configuración Normativa de Concesiones (Ord. N.º 2699/25 Art. 41)</h3>
+                <button type="button" class="btn-close" onclick="ui.closeModal('modal-normativa-admin')">&times;</button>
+            </div>
+            <div class="modal-body" style="overflow-y:auto;">
+                <div class="conc-legal-note" style="margin-bottom:0.85rem;">
+                    <i class="fa-solid fa-circle-info"></i>
+                    <div>
+                        <strong>Fuente normativa persistente en Supabase:</strong> los períodos autorizados por grupo y el régimen de cada categoría se administran desde esta tabla versionada sin modificar código fuente.
+                        <strong>Las modificaciones futuras conservan el historial anterior y nunca se aplican retroactivamente sobre concesiones ya otorgadas.</strong>
+                        No incluye importes, tarifas ni cobros.
+                        <div style="margin-top:0.35rem; font-size:0.8rem;">
+                            <strong>Nota sobre Grupos 27B y 29B:</strong> actualmente el padrón de <code>grupos_galerias</code> contiene los grupos <code>G-01</code> a <code>G-30</code> (<code>G-27B</code> y <code>G-29B</code> aún no poseen registros en el padrón); cuando se incorporen al catálogo de grupos, el Administrador podrá asignarles su regla de 10 años desde aquí sin cambios de código.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Formulario de edición / nueva versión (visible solo para Administrador al pulsar Editar) -->
+                <div id="norm-editor-card" class="detail-subcard hidden" style="margin-bottom:1rem; border-left: 4px solid #0284c7;">
+                    <h4 id="norm-editor-title" style="margin:0 0 0.65rem 0; font-size:0.95rem;"></h4>
+                    <form id="form-normativa-edit" onsubmit="concesionesManager.saveNormativaConfig(event)">
+                        <div class="form-grid-2">
+                            <div class="form-group">
+                                <label for="norm-edit-regimen">Régimen normativo *:</label>
+                                <select id="norm-edit-regimen" class="form-control" onchange="concesionesManager.onNormEditRegimenChange()">
+                                    <option value="temporario_municipal">Temporario municipal</option>
+                                    <option value="perpetuo">Perpetuo</option>
+                                    <option value="cooperativa_no_municipal">Cooperativa — No sujeto a alquiler municipal</option>
+                                </select>
+                            </div>
+                            <div class="form-group" id="norm-edit-periodos-wrap">
+                                <label for="norm-edit-periodos">Períodos autorizados en años (separados por coma) *:</label>
+                                <input type="text" id="norm-edit-periodos" class="form-control" placeholder="Ej. 2, 5  o  10  o  5, 10">
+                            </div>
+                            <div class="form-group">
+                                <label for="norm-edit-ordenanza">Ordenanza de referencia *:</label>
+                                <input type="text" id="norm-edit-ordenanza" class="form-control" required placeholder="Ej. Ordenanza N.º 2699/25">
+                            </div>
+                            <div class="form-group">
+                                <label for="norm-edit-articulo">Artículo / Referencia *:</label>
+                                <input type="text" id="norm-edit-articulo" class="form-control" required placeholder="Ej. Art. 41 — Concesiones en Nichos">
+                            </div>
+                            <div class="form-group">
+                                <label for="norm-edit-anio">Año de vigencia *:</label>
+                                <input type="number" id="norm-edit-anio" class="form-control" min="2000" max="2100" required value="2026">
+                            </div>
+                            <div class="form-group">
+                                <label for="norm-edit-etiqueta">Etiqueta pública:</label>
+                                <input type="text" id="norm-edit-etiqueta" class="form-control" placeholder="Ej. Temporario municipal">
+                            </div>
+                            <div class="form-group" style="grid-column:1/-1; margin-bottom:0.4rem;">
+                                <label for="norm-edit-obs">Observaciones de la versión:</label>
+                                <input type="text" id="norm-edit-obs" class="form-control" placeholder="Ej. Actualización según Ordenanza Tarifaria anual">
+                            </div>
+                        </div>
+                        <div style="display:flex; justify-content:flex-end; gap:0.5rem; margin-top:0.65rem;">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="concesionesManager.cancelNormativaEdit()">Cancelar</button>
+                            <button type="submit" id="norm-edit-submit-btn" class="btn btn-primary btn-sm"><i class="fa-solid fa-floppy-disk"></i> Guardar Nueva Versión</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">
+                    <label class="padron-check-label">
+                        <input type="checkbox" id="norm-show-history" onchange="concesionesManager.loadNormativaTable()">
+                        <span>Mostrar historial de versiones anteriores</span>
+                    </label>
+                    <small id="norm-role-badge" class="text-muted"></small>
+                </div>
+
+                <div id="norm-table-container"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-normativa-admin')">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
     <!-- SDK Oficial de Supabase v2 (sin claves privilegiadas, sin Google Sheets ni GViz) -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-    <script src="js/supabaseConfig.js?v=4.4"></script>
-    <script src="js/supabaseClient.js?v=4.4"></script>
-    <script src="js/storageService.js?v=4.4"></script>
-    <script src="js/auth.js?v=4.4"></script>
-    <script src="js/padronManager.js?v=4.4"></script>
-    <script src="js/fallecidosManager.js?v=4.4"></script>
-    <script src="js/concesionesManager.js?v=4.4"></script>
-    <script src="js/app.js?v=4.4"></script>
+    <script src="js/supabaseConfig.js?v=4.4.1"></script>
+    <script src="js/supabaseClient.js?v=4.4.1"></script>
+    <script src="js/storageService.js?v=4.4.1"></script>
+    <script src="js/auth.js?v=4.4.1"></script>
+    <script src="js/padronManager.js?v=4.4.1"></script>
+    <script src="js/fallecidosManager.js?v=4.4.1"></script>
+    <script src="js/concesionesManager.js?v=4.4.1"></script>
+    <script src="js/app.js?v=4.4.1"></script>
 </body>
 </html>

@@ -1941,5 +1941,61 @@ body.light-theme .btn-link-inline {
     }
 }
 
+/* ============================================================================
+   ETAPA 4.4.1 — NORMATIVA MUNICIPAL, COOPERATIVA (GRUPO 28) Y PERÍODOS
+   ============================================================================ */
+.tag-status.teal {
+    background: rgba(13, 148, 136, 0.14);
+    color: #0f766e;
+    border: 1px solid rgba(13, 148, 136, 0.32);
+}
 
+[data-theme="dark"] .tag-status.teal {
+    background: rgba(20, 184, 166, 0.18);
+    color: #5eead4;
+    border-color: rgba(45, 212, 191, 0.35);
+}
 
+.norm-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    padding: 0.7rem 0.9rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    border-left-width: 4px;
+    background: var(--bg-surface-elevated);
+    font-size: 0.84rem;
+    line-height: 1.4;
+}
+
+.norm-banner i {
+    margin-top: 2px;
+    font-size: 1rem;
+}
+
+.norm-banner.temp {
+    border-left-color: #0284c7;
+    background: rgba(2, 132, 199, 0.08);
+}
+
+.norm-banner.perp {
+    border-left-color: #10b981;
+    background: rgba(16, 185, 129, 0.08);
+}
+
+.norm-banner.coop {
+    border-left-color: #0d9488;
+    background: rgba(13, 148, 136, 0.1);
+}
+
+.norm-banner.warn {
+    border-left-color: #dc2626;
+    background: rgba(220, 38, 38, 0.09);
+}
+
+input[readonly].form-control {
+    background: var(--bg-surface-elevated);
+    opacity: 0.92;
+    cursor: default;
+}

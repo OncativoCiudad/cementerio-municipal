@@ -1133,7 +1133,7 @@ class PadronManager {
             }
 
             // 2. Cargar secciones relacionadas con aislamiento de errores por sección (Promise.allSettled)
-            const [tSettled, oSettled, cSettled, incIdSettled, incOrigSettled] = await Promise.allSettled([
+            const [tSettled, oSettled, cSettled, incIdSettled, incOrigSettled, normSettled] = await Promise.allSettled([
                 gw.execute(
                     (client) => client
                         .from('unidad_titulares')
@@ -1181,7 +1181,11 @@ class PadronManager {
                             .limit(50),
                         { dedupeKey: `detail:inc_row:${u.origen_planilla}:${u.origen_fila}`, requireAuth: true }
                     )
-                    : Promise.resolve({ data: [] })
+                    : Promise.resolve({ data: [] }),
+                gw.execute(
+                    (client) => client.rpc('obtener_normativa_unidad', { p_unidad_id: unidadId }),
+                    { dedupeKey: `detail:norm:${unidadId}`, requireAuth: true }
+                )
             ]);
 
             if (reqSeq !== this._detailReqSeq) return;
@@ -1205,6 +1209,9 @@ class PadronManager {
             const concesiones = cSettled.status === 'fulfilled'
                 ? (cSettled.value?.data || [])
                 : ((errors.concesiones = gw.normalizeError(cSettled.reason).message), []);
+
+            const normRows = normSettled.status === 'fulfilled' ? (normSettled.value?.data || []) : [];
+            const normativa = Array.isArray(normRows) ? (normRows[0] || null) : normRows;
 
             // Combinar inconsistencias ETL por registro_destino_id y por (origen_planilla, origen_fila) sin duplicados
             const inconsistencias = [];
@@ -1280,6 +1287,7 @@ class PadronManager {
                 titulares,
                 ocupaciones,
                 concesiones,
+                normativa,
                 inconsistencias,
                 auditoria,
                 auditoriaTotal,
@@ -1578,51 +1586,113 @@ class PadronManager {
                             : '<div class="detail-history-box"><i class="fa-solid fa-clock-rotate-left" style="margin-right:5px;"></i> <strong>Ocupaciones históricas anteriores (0):</strong> sin egresos, traslados ni exhumaciones anteriores registradas.</div>'}`}
                 </div>
 
-                <!-- 4. CONCESIÓN / ALQUILER VIGENTE (INTEGRACIÓN ETAPA 4.4) -->
-                <div class="detail-section" id="detail-section-concesiones">
-                    <div class="detail-section-header">
-                        <h4><i class="fa-solid fa-file-contract" style="color:#f97316;"></i> Concesión y Vencimiento</h4>
-                        <div style="display:flex; gap:0.4rem; flex-wrap:wrap; align-items:center;">
-                            ${concesionVig
-                                ? `<button type="button" class="btn btn-outline btn-sm" onclick="concesionesManager.openConcesionDetail('${this.esc(concesionVig.id)}')" title="Abrir ficha completa de concesión e historial de renovaciones">
-                                        <i class="fa-solid fa-file-contract"></i> Ficha Concesión
-                                   </button>
-                                   ${writable && concesionVig.regimen_normalizado !== 'perpetuo' ? `<button type="button" class="btn btn-primary btn-sm" onclick="concesionesManager.openRenewModal('${this.esc(concesionVig.id)}')" title="Registrar renovación o prórroga temporal">
-                                        <i class="fa-solid fa-rotate"></i> Renovar
-                                   </button>` : ''}`
-                                : (writable ? `<button type="button" class="btn btn-primary btn-sm" onclick="concesionesManager.openCreateConcesionModal('${this.esc(u.id)}')" title="Registrar concesión administrativa para esta unidad">
-                                        <i class="fa-solid fa-file-circle-plus"></i> Registrar Concesión
-                                   </button>` : '<span class="text-sm text-muted">Solo lectura</span>')}
+                <!-- 4. CONCESIÓN / ALQUILER VIGENTE (INTEGRACIÓN ETAPA 4.4 / 4.4.1 NORMATIVA) -->
+                ${(() => {
+                    const norm = d.normativa || null;
+                    const esCoop = Boolean(norm && norm.es_cooperativa);
+                    const esPerpNorm = Boolean(norm && norm.es_perpetua_normativa);
+                    const sinConfig = Boolean(norm && !norm.configurada);
+                    const periodosTxt = norm && Array.isArray(norm.periodos_autorizados_anios) && norm.periodos_autorizados_anios.length
+                        ? norm.periodos_autorizados_anios.map((p) => `${p} años`).join(' o ')
+                        : null;
+                    const canRenewHere = Boolean(
+                        writable
+                        && concesionVig
+                        && concesionVig.regimen_normalizado !== 'perpetuo'
+                        && norm
+                        && norm.configurada
+                        && norm.permite_renovacion_muni
+                        && !esCoop
+                    );
+                    const canCreateHere = Boolean(
+                        writable
+                        && !concesionVig
+                        && (!norm || (norm.configurada && norm.permite_alta_municipal && !esCoop))
+                    );
+
+                    let normBannerHtml = '';
+                    if (esCoop) {
+                        normBannerHtml = `<div class="norm-banner coop" style="margin-bottom:0.75rem;">
+                            <i class="fa-solid fa-handshake" style="color:#0d9488;"></i>
+                            <div>
+                                <strong>Cooperativa — No sujeto a alquiler municipal (${this.esc(u.grupo?.codigo || 'G-28')})</strong><br>
+                                La Municipalidad no administra ni cobra el alquiler de este grupo. Sus registros históricos se conservan solo con fines de trazabilidad; el padrón de titulares, fallecidos, ocupaciones, movimientos y fotografías permanece plenamente activo.
+                            </div>
+                        </div>`;
+                    } else if (sinConfig) {
+                        normBannerHtml = `<div class="norm-banner warn" style="margin-bottom:0.75rem;">
+                            <i class="fa-solid fa-triangle-exclamation" style="color:#dc2626;"></i>
+                            <div>
+                                <strong>Sin configuración normativa activa:</strong> ${this.esc(norm.mensaje_normativo || 'El administrador debe asignar grupo/configuración antes de otorgar o renovar concesiones ordinarias.')}
+                            </div>
+                        </div>`;
+                    } else if (esPerpNorm) {
+                        normBannerHtml = `<div class="norm-banner perp" style="margin-bottom:0.75rem;">
+                            <i class="fa-solid fa-infinity" style="color:#10b981;"></i>
+                            <div>
+                                <strong>Concesión perpetua (categoría ${this.esc(this._formatCategoriaShort(u.categoria_normalizada))})</strong> — Sin períodos de alquiler, sin vencimiento ni renovaciones periódicas.
+                            </div>
+                        </div>`;
+                    } else if (norm && norm.configurada && periodosTxt) {
+                        const isHistPerpNicho = Boolean(concesionVig && concesionVig.regimen_normalizado === 'perpetuo');
+                        normBannerHtml = `<div class="norm-banner ${isHistPerpNicho ? 'perp' : 'temp'}" style="margin-bottom:0.75rem;">
+                            <i class="fa-solid ${isHistPerpNicho ? 'fa-infinity' : 'fa-scale-balanced'}" style="color:${isHistPerpNicho ? '#10b981' : '#0284c7'};"></i>
+                            <div>
+                                <strong>Encuadre normativo (${this.esc(norm.ordenanza_referencia || 'Ord. N.º 2699/25')} · ${this.esc(norm.articulo_referencia || 'Art. 41')}):</strong>
+                                Períodos autorizados para ${this.esc(norm.grupo_nombre || norm.grupo_codigo || 'este grupo')}: <strong>${this.esc(periodosTxt)}</strong>.
+                                ${isHistPerpNicho ? '<br><em>Esta unidad conserva una concesión perpetua histórica vigente; no se convierte automáticamente en temporaria ni admite renovaciones periódicas.</em>' : ''}
+                            </div>
+                        </div>`;
+                    }
+
+                    return `<div class="detail-section" id="detail-section-concesiones">
+                        <div class="detail-section-header">
+                            <h4><i class="fa-solid fa-file-contract" style="color:#f97316;"></i> Concesión y Vencimiento</h4>
+                            <div style="display:flex; gap:0.4rem; flex-wrap:wrap; align-items:center;">
+                                ${concesionVig
+                                    ? `<button type="button" class="btn btn-outline btn-sm" onclick="concesionesManager.openConcesionDetail('${this.esc(concesionVig.id)}')" title="Abrir ficha completa de concesión e historial de renovaciones">
+                                            <i class="fa-solid fa-file-contract"></i> Ficha Concesión
+                                       </button>
+                                       ${canRenewHere ? `<button type="button" class="btn btn-primary btn-sm" onclick="concesionesManager.openRenewModal('${this.esc(concesionVig.id)}')" title="Registrar renovación normativa según grupo">
+                                            <i class="fa-solid fa-rotate"></i> Renovar
+                                       </button>` : ''}`
+                                    : (canCreateHere ? `<button type="button" class="btn btn-primary btn-sm" onclick="concesionesManager.openCreateConcesionModal('${this.esc(u.id)}')" title="Registrar concesión administrativa para esta unidad">
+                                            <i class="fa-solid fa-file-circle-plus"></i> Registrar Concesión
+                                       </button>` : (!writable ? '<span class="text-sm text-muted">Solo lectura</span>' : ''))}
+                            </div>
                         </div>
-                    </div>
-                    ${errs.concesiones
-                        ? renderSectionError('concesiones y vencimientos', errs.concesiones)
-                        : `${concesionVig ? `<div class="detail-meta-grid">
-                            <div><span>Régimen normalizado:</span> <strong>${this.esc(window.concesionesManager ? window.concesionesManager._formatRegimen(concesionVig.regimen_normalizado) : (concesionVig.regimen_normalizado || 'desconocido'))}</strong></div>
-                            <div><span>Régimen original:</span> ${this.esc(concesionVig.regimen_original || '—')}</div>
-                            <div><span>Fecha inicio:</span> ${this.esc(this._formatDate(concesionVig.fecha_inicio) || '—')}</div>
-                            <div><span>Fecha vencimiento:</span> ${concesionVig.regimen_normalizado === 'perpetuo' ? 'Sin vencimiento (Perpetua)' : this.esc(this._formatDate(concesionVig.fecha_vencimiento) || 'No informada')}${concesionVig.fecha_vencimiento_valida === false ? ' <span class="tag-status red">Dato inválido</span>' : ''}</div>
-                            ${concesionVig.plazo_descripcion ? `<div><span>Plazo otorgado:</span> ${this.esc(concesionVig.plazo_descripcion)}</div>` : ''}
-                            ${concesionVig.numero_expediente ? `<div><span>Expediente / Resolución:</span> ${this.esc(concesionVig.numero_expediente)}</div>` : ''}
-                            ${concesionVig.fecha_vencimiento_original ? `<div><span>Valor original vencimiento:</span> <code>${this.esc(concesionVig.fecha_vencimiento_original)}</code></div>` : ''}
-                            <div><span>Estado administrativo:</span> ${this.esc(concesionVig.estado_administrativo || '—')}</div>
-                            ${concesionVig.observaciones ? `<div style="grid-column:1/-1;"><span>Observaciones concesión:</span> ${this.esc(concesionVig.observaciones)}</div>` : ''}
-                        </div>` : '<p class="text-sm text-muted">Sin concesión vigente registrada.</p>'}
-                        ${historicasConc.length
-                            ? `<details class="mt-3">
-                                    <summary class="text-sm" style="cursor:pointer; font-weight:600;">Historial de concesiones anteriores (${historicasConc.length})</summary>
-                                    <div class="detail-list" style="margin-top:0.5rem;">${historicasConc.map((c) => `
-                                        <div class="detail-list-item">
-                                            <div>
-                                                <strong>${this.esc(c.regimen_normalizado || 'desconocido')}</strong> (${this.esc(c.estado_administrativo || '—')})
-                                                <div class="padron-cell-sub">Venc.: ${this.esc(this._formatDate(c.fecha_vencimiento) || c.fecha_vencimiento_original || '—')}${c.fecha_finalizacion ? ` · Fin: ${this.esc(this._formatDate(c.fecha_finalizacion))}` : ''}</div>
+                        ${normBannerHtml}
+                        ${errs.concesiones
+                            ? renderSectionError('concesiones y vencimientos', errs.concesiones)
+                            : `${concesionVig ? `<div class="detail-meta-grid">
+                                <div><span>Régimen registrado:</span> <strong>${esCoop ? 'Cooperativa — No sujeto a alquiler municipal' : this.esc(window.concesionesManager ? window.concesionesManager._formatRegimen(concesionVig.regimen_normalizado) : (concesionVig.regimen_normalizado || 'desconocido'))}</strong></div>
+                                <div><span>Régimen original (planilla):</span> ${this.esc(concesionVig.regimen_original || '—')}</div>
+                                <div><span>Fecha inicio:</span> ${this.esc(this._formatDate(concesionVig.fecha_inicio) || '—')}</div>
+                                <div><span>Fecha vencimiento:</span> ${esCoop ? 'No aplica alquiler municipal (dato histórico: ' + this.esc(this._formatDate(concesionVig.fecha_vencimiento) || '—') + ')' : (concesionVig.regimen_normalizado === 'perpetuo' ? 'Sin vencimiento (Perpetua)' : this.esc(this._formatDate(concesionVig.fecha_vencimiento) || 'No informada'))}${!esCoop && concesionVig.fecha_vencimiento_valida === false ? ' <span class="tag-status red">Dato inválido</span>' : ''}</div>
+                                ${concesionVig.periodo_anios ? `<div><span>Período otorgado:</span> <strong>${concesionVig.periodo_anios} años</strong></div>` : ''}
+                                ${concesionVig.plazo_descripcion ? `<div><span>Plazo registrado:</span> ${this.esc(concesionVig.plazo_descripcion)}</div>` : ''}
+                                ${concesionVig.ordenanza_referencia ? `<div><span>Normativa aplicada:</span> ${this.esc(concesionVig.ordenanza_referencia)} (${this.esc(concesionVig.articulo_referencia || 'Art. 41')})</div>` : ''}
+                                ${concesionVig.numero_expediente ? `<div><span>Expediente / Resolución:</span> ${this.esc(concesionVig.numero_expediente)}</div>` : ''}
+                                ${concesionVig.fecha_vencimiento_original ? `<div><span>Valor original vencimiento:</span> <code>${this.esc(concesionVig.fecha_vencimiento_original)}</code></div>` : ''}
+                                <div><span>Estado administrativo:</span> ${esCoop ? '<span class="tag-status teal">Cooperativa — No sujeto a alquiler municipal</span>' : this.esc(concesionVig.estado_administrativo || '—')}</div>
+                                ${concesionVig.observaciones ? `<div style="grid-column:1/-1;"><span>Observaciones concesión:</span> ${this.esc(concesionVig.observaciones)}</div>` : ''}
+                            </div>` : '<p class="text-sm text-muted">Sin concesión vigente registrada.</p>'}
+                            ${historicasConc.length
+                                ? `<details class="mt-3">
+                                        <summary class="text-sm" style="cursor:pointer; font-weight:600;">Historial de concesiones anteriores (${historicasConc.length})</summary>
+                                        <div class="detail-list" style="margin-top:0.5rem;">${historicasConc.map((c) => `
+                                            <div class="detail-list-item">
+                                                <div>
+                                                    <strong>${this.esc(c.regimen_normalizado || 'desconocido')}</strong> (${this.esc(c.estado_administrativo || '—')})
+                                                    <div class="padron-cell-sub">Venc.: ${this.esc(this._formatDate(c.fecha_vencimiento) || c.fecha_vencimiento_original || '—')}${c.fecha_finalizacion ? ` · Fin: ${this.esc(this._formatDate(c.fecha_finalizacion))}` : ''}</div>
+                                                </div>
+                                                <button type="button" class="btn btn-outline btn-sm" onclick="concesionesManager.openConcesionDetail('${this.esc(c.id)}')">Ver</button>
                                             </div>
-                                            <button type="button" class="btn btn-outline btn-sm" onclick="concesionesManager.openConcesionDetail('${this.esc(c.id)}')">Ver</button>
-                                        </div>
-                                    `).join('')}</div>
-                               </details>`
-                            : '<div class="detail-history-box"><i class="fa-solid fa-clock-rotate-left" style="margin-right:5px;"></i> <strong>Historial de concesiones anteriores (0):</strong> sin concesiones previas cerradas.</div>'}`}
-                </div>
+                                        `).join('')}</div>
+                                   </details>`
+                                : '<div class="detail-history-box"><i class="fa-solid fa-clock-rotate-left" style="margin-right:5px;"></i> <strong>Historial de concesiones anteriores (0):</strong> sin concesiones previas cerradas.</div>'}`}
+                    </div>`;
+                })()}
 
                 ${renderInconsistenciasSection()}
                 ${renderAuditoriaSection()}
@@ -2044,6 +2114,7 @@ class PadronManager {
     _formatVencimientoBadge(estado) {
         const map = {
             perpetuo: ['green', 'Perpetuo'],
+            cooperativa_no_municipal: ['teal', 'Cooperativa (G-28)'],
             vigente: ['blue', 'Vigente'],
             proximo_vencer: ['yellow', 'Próximo a vencer'],
             vencido: ['red', 'Vencido'],
@@ -2051,7 +2122,7 @@ class PadronManager {
             dato_invalido: ['red', 'Dato inválido']
         };
         const [cls, label] = map[estado] || ['gray', estado || 'Sin dato'];
-        return `<span class="tag-status ${cls}">${this.esc(label)}</span>`;
+        return `<span class="tag-status ${cls}" ${estado === 'cooperativa_no_municipal' ? 'title="Cooperativa — No sujeto a alquiler municipal"' : ''}>${this.esc(label)}</span>`;
     }
 
     _formatDisponibilidadLabel(disp) {

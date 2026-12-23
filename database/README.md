@@ -23,7 +23,12 @@ Esta carpeta contiene los scripts SQL diseñados en la **Etapa 2** para migrar p
    - `buscar_concesiones_unaccent(...)`: padrón paginado multi-palabra sin acentos con filtros combinados `AND` (año, mes, rango personalizado, ventana operativa 30/60/90d, régimen, estado dinámico AR, categoría, sector, grupo, solo revisión, incluir finalizadas) y conteo exacto.
    - `crear_concesion_administrativa(...)`, `editar_concesion_administrativa(...)` y `renovar_concesion_administrativa(...)`: gestión atómica ACID (`administrador` / `operador`) con bloqueo `FOR UPDATE`, idempotencia, conservación de historial en `concesiones_renovaciones` e independencia total respecto a titularidad y ocupación física.
    - `finalizar_concesion_administrativa(...)`, `cambiar_regimen_concesion(...)` y `rectificar_concesion_administrativa(...)`: operaciones administrativas sensibles restringidas exclusivamente al rol `administrador`.
-7. [`seed_test.sql`](seed_test.sql): Datos **100 % ficticios y anonimizados** para pruebas locales y validación automática. **No ejecutar nunca en producción.**
+7. [`etapa_4_4_1_normativa.sql`](etapa_4_4_1_normativa.sql): Adecuación normativa persistente (**Etapa 4.4.1 — Ordenanza N.º 2699/25, Tarifaria 2026, Art. 41**):
+   - Nueva tabla versionada `configuracion_normativa_concesiones` (17.ª tabla con RLS + `InitPlan`, lectura para `authenticated`, escritura/versionado exclusivo para `administrador`, auditoría automática) con los 30 grupos reales de nichos (`G-01`..`G-30`, vinculados por `grupo_id`) y las 6 categorías perpetuas fuera de nichos.
+   - Tratamiento específico del **Grupo 28 (`G-28`)** como `cooperativa_no_municipal` (*«Cooperativa — No sujeto a alquiler municipal»*), excluido de vencimientos, altas y renovaciones municipales conservando intacto su padrón, titulares, fallecidos, ocupaciones y registros históricos.
+   - Cálculo determinístico en años calendario (`calcular_vencimiento_anios_calendario`) desde la fecha efectiva de renovación (`America/Argentina/Cordoba`), con ajuste al último día válido del mes ante fechas bisiestas (ej. `29/02` → `28/02`).
+   - Doble defensa normativa mediante RPCs `SECURITY INVOKER` (`obtener_normativa_unidad`, `listar_configuracion_normativa`, `guardar_configuracion_normativa`, más actualización de `obtener_resumen_concesiones_ar`, `buscar_concesiones_unaccent`, `crear_concesion_administrativa`, `renovar_concesion_administrativa`, `cambiar_regimen_concesion`, `finalizar_concesion_administrativa`, `rectificar_concesion_administrativa`) y triggers `BEFORE INSERT/UPDATE` en `concesiones_alquileres` y `concesiones_renovaciones` que impiden evadir las reglas mediante escrituras directas en tablas.
+8. [`seed_test.sql`](seed_test.sql): Datos **100 % ficticios y anonimizados** para pruebas locales y validación automática. **No ejecutar nunca en producción.**
 
 ## Orden de ejecución en Supabase (SQL Editor o Supabase CLI)
 
@@ -49,7 +54,10 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_3_funciones.sql
 # en sentencias separadas (autocommit) antes del resto del script.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_4_funciones.sql
 
-# 7. (SOLO EN ENTORNOS DE PRUEBA / LOCAL) Cargar datos ficticios
+# 7. Aplicar adecuación normativa persistente de Etapa 4.4.1 (Ord. N.º 2699/25 Art. 41)
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_4_1_normativa.sql
+
+# 8. (SOLO EN ENTORNOS DE PRUEBA / LOCAL) Cargar datos ficticios
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/seed_test.sql
 ```
 
