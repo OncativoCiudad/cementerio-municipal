@@ -14,7 +14,7 @@
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="css/styles.css?v=4.5.1">
+    <link rel="stylesheet" href="css/styles.css?v=4.6.0">
 </head>
 <body>
     <!-- PANTALLA DE INICIO DE SESIÓN SEGURA (SUPABASE AUTH — SIN REGISTRO PÚBLICO) -->
@@ -122,9 +122,9 @@
         <div class="workspace">
             <aside class="sidebar">
                 <nav class="nav-menu">
-                    <button class="nav-item active" data-tab="conexion">
-                        <i class="fa-solid fa-shield-halved"></i>
-                        <span>Estado y Seguridad</span>
+                    <button class="nav-item active" data-tab="inicio" title="Página de Inicio y Buscador General Unificado">
+                        <i class="fa-solid fa-house"></i>
+                        <span>Inicio</span>
                     </button>
                     <button class="nav-item" data-tab="panteones">
                         <i class="fa-solid fa-monument"></i>
@@ -145,6 +145,10 @@
                         <i class="fa-solid fa-landmark-dome"></i>
                         <span>Relevamiento C1, C2, C3</span>
                         <span class="badge" id="badge-historico-count">—</span>
+                    </button>
+                    <button class="nav-item" data-tab="conexion" title="Diagnóstico técnico, sesión RLS y Storage privado">
+                        <i class="fa-solid fa-shield-halved"></i>
+                        <span>Estado y Seguridad</span>
                     </button>
                     <button class="nav-item" data-tab="plano" title="Próxima Etapa 6: Mapa interactivo">
                         <i class="fa-solid fa-map-location-dot"></i>
@@ -186,16 +190,84 @@
             </aside>
 
             <main class="content-area">
-                <!-- PESTAÑA: ESTADO DE CONEXIÓN, ROLES Y STORAGE PRIVADO -->
-                <section id="tab-conexion" class="tab-content active">
+                <!-- PESTAÑA PREDETERMINADA ETAPA 4.6: INICIO Y BUSCADOR GENERAL UNIFICADO -->
+                <section id="tab-inicio" class="tab-content active">
                     <div class="pane-header">
                         <div class="pane-title">
-                            <h2><i class="fa-solid fa-shield-halved" style="color:#0284c7;"></i> Estado del Sistema — Etapa 4.2</h2>
-                            <p>Conexión exclusiva con Supabase, autenticación RLS y Padrón de Panteones y Nichos habilitado.</p>
+                            <h2><i class="fa-solid fa-house" style="color:#0284c7;"></i> Inicio — Cementerio Municipal de Oncativo</h2>
+                            <p>Buscador general unificado sobre unidades, titulares, fallecidos y relevamiento histórico, con indicadores operativos en tiempo real.</p>
+                        </div>
+                        <div class="pane-controls" style="display:flex; gap:0.65rem; align-items:center; flex-wrap:wrap;">
+                            <small id="inicio-fecha-ar" class="text-muted"></small>
+                            <button type="button" class="btn btn-outline btn-sm" onclick="inicioManager.loadInicioSummary(true)">
+                                <i class="fa-solid fa-arrows-rotate"></i> Actualizar
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- BUSCADOR GENERAL UNIFICADO (4 DOMINIOS EN POSTGRESQL) -->
+                    <div class="card inicio-search-card" style="margin-bottom: 1.25rem;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">
+                            <h3 style="margin:0; font-size:1.05rem;">
+                                <i class="fa-solid fa-magnifying-glass" style="color:#0284c7;"></i> Buscador General Unificado
+                            </h3>
+                            <label class="padron-check-label text-sm" title="Por defecto las búsquedas numéricas (ej. 1, 0001, 618B, 158 A) son exactas; marcá esta opción solo si necesitás coincidencias parciales">
+                                <input type="checkbox" id="inicio-search-partial">
+                                <span>Búsqueda parcial</span>
+                            </label>
+                        </div>
+                        <div class="inicio-search-bar">
+                            <div class="padron-search-input-wrap" style="flex:1;">
+                                <i class="fa-solid fa-magnifying-glass"></i>
+                                <input type="text" id="inicio-search-input" class="form-control" placeholder="Buscar por nombre y apellido, DNI, N° de unidad (ej. 0001, 618B, 158 A), código histórico (HIST-0001), sector o grupo..." autocomplete="off">
+                            </div>
+                            <select id="inicio-search-category" class="form-control inicio-cat-select" aria-label="Categoría de resultados">
+                                <option value="todas">Todas las categorías</option>
+                                <option value="unidades">Unidades funerarias</option>
+                                <option value="titulares">Titulares</option>
+                                <option value="fallecidos">Fallecidos</option>
+                                <option value="historico">Relevamiento histórico (C1–C3)</option>
+                            </select>
+                            <button type="button" class="btn btn-primary btn-sm" id="inicio-search-submit" onclick="inicioManager.runSearch()">
+                                <i class="fa-solid fa-search"></i> Buscar
+                            </button>
+                            <button type="button" class="btn btn-outline btn-sm" id="inicio-search-clear" onclick="inicioManager.clearSearch(true)">
+                                Limpiar
+                            </button>
+                        </div>
+                        <div id="inicio-search-summary" class="hidden" style="margin-top:0.75rem;"></div>
+                        <div id="inicio-search-results" style="margin-top:0.75rem;"></div>
+                    </div>
+
+                    <!-- INDICADORES PRINCIPALES -->
+                    <div style="margin-bottom: 1.25rem;">
+                        <h3 class="inicio-section-title"><i class="fa-solid fa-chart-simple" style="color:#0284c7;"></i> Indicadores Principales</h3>
+                        <div id="inicio-main-kpis"></div>
+                    </div>
+
+                    <!-- INFORMACIÓN QUE REQUIERE ATENCIÓN ADMINISTRATIVA -->
+                    <div class="card" style="margin-bottom: 1.25rem;">
+                        <h3 class="inicio-section-title" style="margin-bottom:0.75rem;"><i class="fa-solid fa-bell" style="color:#f97316;"></i> Requieren Atención Administrativa</h3>
+                        <div id="inicio-attention-panel"></div>
+                    </div>
+
+                    <!-- ACCESOS RÁPIDOS -->
+                    <div class="card">
+                        <h3 class="inicio-section-title" style="margin-bottom:0.75rem;"><i class="fa-solid fa-bolt" style="color:#10b981;"></i> Accesos Rápidos</h3>
+                        <div id="inicio-quick-links"></div>
+                    </div>
+                </section>
+
+                <!-- PESTAÑA TÉCNICA: ESTADO DE CONEXIÓN, ROLES Y STORAGE PRIVADO -->
+                <section id="tab-conexion" class="tab-content" style="display:none;">
+                    <div class="pane-header">
+                        <div class="pane-title">
+                            <h2><i class="fa-solid fa-shield-halved" style="color:#0284c7;"></i> Estado y Seguridad del Sistema</h2>
+                            <p>Diagnóstico técnico de conexión con Supabase, sesión verificada por servidor, políticas RLS y acceso bajo demanda a Storage privado.</p>
                         </div>
                         <div class="pane-controls" style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-                            <button type="button" class="btn btn-secondary btn-sm" onclick="ui.switchTab('panteones')">
-                                <i class="fa-solid fa-monument"></i> Abrir Padrón y Buscador
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="ui.switchTab('inicio')">
+                                <i class="fa-solid fa-house"></i> Volver a Inicio
                             </button>
                             <button type="button" class="btn btn-primary btn-sm" onclick="ui.loadAuthenticatedSummary(true)">
                                 <i class="fa-solid fa-arrows-rotate"></i> Verificar Conexión
@@ -2184,14 +2256,15 @@
 
     <!-- SDK Oficial de Supabase v2 (sin claves privilegiadas, sin Google Sheets ni GViz) -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-    <script src="js/supabaseConfig.js?v=4.5.1"></script>
-    <script src="js/supabaseClient.js?v=4.5.1"></script>
-    <script src="js/storageService.js?v=4.5.1"></script>
-    <script src="js/auth.js?v=4.5.1"></script>
-    <script src="js/padronManager.js?v=4.5.1"></script>
-    <script src="js/fallecidosManager.js?v=4.5.1"></script>
-    <script src="js/concesionesManager.js?v=4.5.1"></script>
-    <script src="js/historicoManager.js?v=4.5.1"></script>
-    <script src="js/app.js?v=4.5.1"></script>
+    <script src="js/supabaseConfig.js?v=4.6.0"></script>
+    <script src="js/supabaseClient.js?v=4.6.0"></script>
+    <script src="js/storageService.js?v=4.6.0"></script>
+    <script src="js/auth.js?v=4.6.0"></script>
+    <script src="js/padronManager.js?v=4.6.0"></script>
+    <script src="js/fallecidosManager.js?v=4.6.0"></script>
+    <script src="js/concesionesManager.js?v=4.6.0"></script>
+    <script src="js/historicoManager.js?v=4.6.0"></script>
+    <script src="js/inicioManager.js?v=4.6.0"></script>
+    <script src="js/app.js?v=4.6.0"></script>
 </body>
 </html>

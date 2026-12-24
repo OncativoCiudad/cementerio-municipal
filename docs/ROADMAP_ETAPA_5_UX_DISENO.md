@@ -21,3 +21,9 @@ La Etapa 5 deberá contemplar tanto el **diseño visual** como la **usabilidad**
 10. **Separación de diagnósticos técnicos de Storage:** mover el detalle extendido de cuota y consistencia del bucket privado (`cementerio-fotos`) al futuro panel administrativo unificado, dejando en el módulo operativo solo un indicador compacto.
 11. **Comparador visual de pares SHA-256 en revisión:** ofrecer en la Etapa 5 una vista comparativa lado a lado para facilitar al administrador la revisión de los 3 pares de fotografías históricas con contenido idéntico sin alterar fuentes originales.
 
+## Aportes adicionales registrados en la Etapa 4.6 (Inicio y Buscador General)
+
+12. **Barra de búsqueda rápida global en encabezado (opcional en Etapa 5):** evaluar un atajo de teclado (`Ctrl+K` / `/`) desde cualquier módulo que lleve directamente al Buscador General de Inicio manteniendo el foco y la simplicidad visual.
+13. **Jerarquía visual renovada para la Página de Inicio:** en la Etapa 5, aplicar tipografía, grilla de métricas y tarjetas de atención con mayor respiro visual, separación clara entre acciones frecuentes y herramientas administrativas, y vistas compactas en pantallas móviles.
+14. **Bandeja unificada de atención administrativa (post-Etapa 4.7):** integrar los avisos de inconsistencias y auditoría directamente con el módulo de Auditoría e Inconsistencias una vez completada la Etapa 4.7.
+

@@ -671,7 +671,10 @@ class ConcesionesManager {
     }
 
     applyQuickPreset(preset) {
+        clearTimeout(this._searchTimer);
         const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+        this.state.search = '';
+        setVal('concesiones-search-input', '');
         this.state.estado = '';
         this.state.ventanaDias = '';
         this.state.regimen = '';
@@ -685,10 +688,6 @@ class ConcesionesManager {
         this.state.mes = '';
         this.state.fechaDesde = '';
         this.state.fechaHasta = '';
-        if (preset === 'total') {
-            this.state.search = '';
-            setVal('concesiones-search-input', '');
-        }
         this.state.page = 1;
 
         [

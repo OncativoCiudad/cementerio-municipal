@@ -10,7 +10,7 @@
 
 class AppUI {
     constructor() {
-        this.activeTab = 'conexion';
+        this.activeTab = 'inicio';
         this._hasLoadedSummary = false;
         this._sampleFoto = null;
     }
@@ -32,8 +32,7 @@ class AppUI {
             window.auth.onAuthChange((eventName, authState) => {
                 if (authState.isLoggedIn) {
                     this.applyRoleNavigation(authState.role);
-                    this.switchTab('conexion');
-                    this.loadAuthenticatedSummary();
+                    this.switchTab('inicio');
                 } else {
                     this._hasLoadedSummary = false;
                     this._sampleFoto = null;
@@ -133,6 +132,9 @@ class AppUI {
         }
         if (window.historicoManager && typeof window.historicoManager.resetOnLogout === 'function') {
             window.historicoManager.resetOnLogout();
+        }
+        if (window.inicioManager && typeof window.inicioManager.resetOnLogout === 'function') {
+            window.inicioManager.resetOnLogout();
         }
     }
 
@@ -323,6 +325,12 @@ class AppUI {
             targetSection.style.setProperty('display', 'block', 'important');
         }
 
+        if (tabId === 'inicio' && window.inicioManager && typeof window.inicioManager.onTabActivated === 'function') {
+            window.inicioManager.onTabActivated();
+        }
+        if (tabId === 'conexion') {
+            this.loadAuthenticatedSummary(false);
+        }
         if (tabId === 'panteones' && window.padronManager && typeof window.padronManager.onTabActivated === 'function') {
             window.padronManager.onTabActivated();
         }

@@ -39,7 +39,8 @@ Esta carpeta contiene los scripts SQL diseñados en la **Etapa 2** para migrar p
    - Soporte del filtro de grupo `'SIN_GRUPO'` en `buscar_unidades_unaccent`, `buscar_titulares_filtrados_unaccent`, `buscar_fallecidos_filtrados_unaccent`, `buscar_concesiones_unaccent` y `buscar_padron_fallecidos_unaccent`.
 10. [`etapa_4_5_relevamiento_y_fotografias.sql`](etapa_4_5_relevamiento_y_fotografias.sql): Migración aditiva de Etapa 4.5: historial inmutable `relevamiento_vinculaciones_historial` (RLS + InitPlan + auditoría), columnas de trazabilidad/baja lógica en `fotografias`, triggers de protección de datos originales y roles, y 11 RPCs para resumen, almacenamiento, búsqueda paginada `unaccent`, vinculación/rectificación controlada y flujo fotográfico en dos fases (`pendiente_carga` → verificación física en Storage → `disponible`).
 11. [`etapa_4_5_1_revision_y_seguridad_storage.sql`](etapa_4_5_1_revision_y_seguridad_storage.sql): Corrección final y endurecimiento de Storage (**Etapa 4.5.1**): criterio dinámico compartido para *Requieren revisión* (sin doble conteo por ficha en resumen y listado), eliminación de la política `UPDATE` en `storage.objects` (bloqueo total de sobrescrituras/`upsert`), restricción estricta de `INSERT` y `DELETE` en `storage.objects` exclusivamente a archivos temporales de cargas en `estado_archivo = 'pendiente_carga'` (Admin: cualquiera pendiente; Operador: solo sus propias cargas pendientes; bloqueo absoluto sobre migrados, confirmados y archivados), y verificación previa en `cancelar_carga_fotografia_pendiente` para no perder la referencia mientras existan objetos temporales en Storage.
-12. [`seed_test.sql`](seed_test.sql): Datos **100 % ficticios y anonimizados** para pruebas locales y validación automática. **No ejecutar nunca en producción.**
+12. [`etapa_4_6_inicio_y_buscador.sql`](etapa_4_6_inicio_y_buscador.sql): Página de Inicio y Buscador General Unificado (**Etapa 4.6**): nueva RPC `obtener_resumen_inicio_ar` (`SECURITY INVOKER`, fecha local Argentina, restricción por rol en PostgreSQL para inconsistencias y auditoría) y unificación de búsqueda exacta por número (`1` == `0001`, `618B` == `0618B`, `158 A` == `0158A`), DNI normalizado, multi-palabra sin acentos y modo explícito `p_busqueda_parcial` en los 4 dominios (Unidades, Titulares, Fallecidos y Relevamiento Histórico C1–C3).
+13. [`seed_test.sql`](seed_test.sql): Datos **100 % ficticios y anonimizados** para pruebas locales y validación automática. **No ejecutar nunca en producción.**
 
 ## Orden de ejecución en Supabase (SQL Editor o Supabase CLI)
 
@@ -80,7 +81,10 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_5_relevamiento_y_fot
 # 11. Aplicar corrección dinámica de revisión y endurecimiento de Storage de Etapa 4.5.1
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_5_1_revision_y_seguridad_storage.sql
 
-# 12. (SOLO EN ENTORNOS DE PRUEBA / LOCAL) Cargar datos ficticios
+# 12. Aplicar Página de Inicio y Buscador General Unificado de Etapa 4.6
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/etapa_4_6_inicio_y_buscador.sql
+
+# 13. (SOLO EN ENTORNOS DE PRUEBA / LOCAL) Cargar datos ficticios
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/seed_test.sql
 ```
 
