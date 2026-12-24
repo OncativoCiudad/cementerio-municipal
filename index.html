@@ -14,7 +14,7 @@
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="css/styles.css?v=4.4.3">
+    <link rel="stylesheet" href="css/styles.css?v=4.5.0">
 </head>
 <body>
     <!-- PANTALLA DE INICIO DE SESIÓN SEGURA (SUPABASE AUTH — SIN REGISTRO PÚBLICO) -->
@@ -141,10 +141,10 @@
                         <span>Alquileres y Vencimientos</span>
                         <span class="badge" id="badge-concesiones-count">—</span>
                     </button>
-                    <button class="nav-item" data-tab="historico" title="Próxima Etapa 4.5: Relevamiento histórico y fotografías">
+                    <button class="nav-item" data-tab="historico" title="Relevamiento Histórico C1, C2, C3 y gestión de fotografías privadas">
                         <i class="fa-solid fa-landmark-dome"></i>
                         <span>Relevamiento C1, C2, C3</span>
-                        <span class="badge">Etapa 4.5</span>
+                        <span class="badge" id="badge-historico-count">—</span>
                     </button>
                     <button class="nav-item" data-tab="plano" title="Próxima Etapa 6: Mapa interactivo">
                         <i class="fa-solid fa-map-location-dot"></i>
@@ -718,10 +718,99 @@
                 </section>
 
                 <section id="tab-historico" class="tab-content" style="display:none;">
-                    <div class="card text-center" style="padding:3rem;">
-                        <i class="fa-solid fa-landmark-dome" style="font-size:2.5rem; color:#8b5cf6; margin-bottom:1rem;"></i>
-                        <h3>Relevamiento Histórico y Fotografías (C1, C2, C3) — Próxima Etapa 4.5</h3>
-                        <p class="text-muted mt-3">Mostrará las 368 fichas históricas y sus 325 fotografías en Storage privado (miniaturas WebP firmadas + original bajo demanda) con vinculación opcional controlada.</p>
+                    <div class="card" style="margin-bottom:1.1rem;">
+                        <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+                            <div>
+                                <h2 style="margin:0;"><i class="fa-solid fa-landmark-dome" style="color:#8b5cf6;"></i> Relevamiento Histórico (C1, C2 y C3) y Fotografías Privadas</h2>
+                                <p class="text-sm text-muted" style="margin:0.25rem 0 0;">Fichas patrimoniales migradas con miniaturas WebP firmadas en Storage privado y vinculación manual verificada.</p>
+                            </div>
+                            <button type="button" class="btn btn-outline btn-sm" onclick="historicoManager.loadSummary(); historicoManager.loadHistoricoPage();">
+                                <i class="fa-solid fa-arrows-rotate"></i> Actualizar
+                            </button>
+                        </div>
+                        <div id="historico-summary-panel" style="padding:0.85rem 1.25rem 1.1rem;"></div>
+                    </div>
+
+                    <div class="card">
+                        <div class="padron-toolbar">
+                            <div class="padron-search-row">
+                                <div class="search-input-wrap" style="flex:1;">
+                                    <i class="fa-solid fa-magnifying-glass"></i>
+                                    <input type="text" id="historico-search-input" class="form-control" placeholder="Buscar por familia/titular histórico, código (HIST-0001), designación (0001 o 1), calle, placa, unidad vinculada u observaciones..." autocomplete="off">
+                                </div>
+                                <button type="button" class="btn btn-outline btn-sm" onclick="historicoManager.clearFilters()">
+                                    <i class="fa-solid fa-filter-circle-xmark"></i> Limpiar
+                                </button>
+                            </div>
+
+                            <div class="padron-filters-row" style="margin-top:0.65rem;">
+                                <select id="historico-filter-sector" class="form-control form-control-sm" aria-label="Filtrar por sector histórico">
+                                    <option value="">Todos los sectores (C1, C2, C3)</option>
+                                    <option value="C1">Sector C1</option>
+                                    <option value="C2">Sector C2</option>
+                                    <option value="C3">Sector C3</option>
+                                </select>
+                                <select id="historico-filter-foto" class="form-control form-control-sm" aria-label="Filtrar por fotografía">
+                                    <option value="">Con y sin fotografía</option>
+                                    <option value="con_foto">Con fotografía</option>
+                                    <option value="sin_foto">Sin fotografía</option>
+                                </select>
+                                <select id="historico-filter-vinculacion" class="form-control form-control-sm" aria-label="Filtrar por vinculación">
+                                    <option value="">Todas las vinculaciones</option>
+                                    <option value="vinculada">Vinculadas a unidad funeraria</option>
+                                    <option value="sin_vincular">Pendientes de vinculación</option>
+                                </select>
+                                <select id="historico-sort-select" class="form-control form-control-sm" aria-label="Ordenar listado histórico">
+                                    <option value="codigo_historico:asc">Código histórico (C1→C3)</option>
+                                    <option value="codigo_historico:desc">Código histórico (C3→C1)</option>
+                                    <option value="denominacion:asc">Designación numérica (↑)</option>
+                                    <option value="denominacion:desc">Designación numérica (↓)</option>
+                                    <option value="familia:asc">Familia / Titular (A→Z)</option>
+                                    <option value="estado_conservacion:asc">Estado conservación</option>
+                                </select>
+                                <select id="historico-pagesize-select" class="form-control form-control-sm" aria-label="Cantidad por página">
+                                    <option value="25" selected>25 / pág.</option>
+                                    <option value="50">50 / pág.</option>
+                                    <option value="100">100 / pág.</option>
+                                </select>
+                                <label class="padron-check-label">
+                                    <input type="checkbox" id="historico-filter-revision">
+                                    <span>Requiere revisión</span>
+                                </label>
+                            </div>
+
+                            <div id="historico-active-filters" class="padron-active-filters hidden"></div>
+                            <div class="text-sm text-muted" id="historico-query-status" style="margin-top:0.55rem;">—</div>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Miniatura</th>
+                                        <th>Identificación Histórica</th>
+                                        <th>Familia / Tipo / Fechas</th>
+                                        <th>Conservación / Estado</th>
+                                        <th>Unidad Vinculada</th>
+                                        <th>Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="historico-table-body"></tbody>
+                            </table>
+                        </div>
+
+                        <div class="padron-pagination">
+                            <small id="historico-pagination-info" class="text-muted">—</small>
+                            <div style="display:flex; align-items:center; gap:0.5rem;">
+                                <button type="button" class="btn btn-outline btn-sm" id="historico-btn-prev" onclick="historicoManager.goToPage(-1)" disabled>
+                                    <i class="fa-solid fa-chevron-left"></i> Anterior
+                                </button>
+                                <span id="historico-page-indicator" class="text-sm" style="min-width:60px; text-align:center; font-weight:600;">1 / 1</span>
+                                <button type="button" class="btn btn-outline btn-sm" id="historico-btn-next" onclick="historicoManager.goToPage(1)" disabled>
+                                    Siguiente <i class="fa-solid fa-chevron-right"></i>
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </section>
 
@@ -1875,15 +1964,234 @@
         </div>
     </div>
 
+    <!-- MODAL ETAPA 4.5: FICHA HISTÓRICA INTEGRAL -->
+    <div id="modal-historico-detalle" class="modal-backdrop hidden">
+        <div class="modal-content modal-lg" style="max-width: 1020px; max-height: 92vh; display:flex; flex-direction:column;">
+            <div class="modal-header" style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+                <h3 id="historico-detalle-title" style="margin:0;"><i class="fa-solid fa-landmark-dome" style="color:#8b5cf6;"></i> Ficha Histórica</h3>
+                <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                    <div id="historico-detalle-header-actions" style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;"></div>
+                    <button type="button" class="btn-close" onclick="ui.closeModal('modal-historico-detalle')">&times;</button>
+                </div>
+            </div>
+            <div class="modal-body" id="historico-detalle-body" style="overflow-y:auto;"></div>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.5: VINCULACIÓN MANUAL DE FICHA HISTÓRICA A UNIDAD (SOLO ADMIN) -->
+    <div id="modal-historico-vincular" class="modal-backdrop hidden">
+        <div class="modal-content modal-lg" style="max-width: 820px; max-height: 92vh; display:flex; flex-direction:column;">
+            <div class="modal-header">
+                <h3 id="hlink-modal-title" style="margin:0;"><i class="fa-solid fa-link" style="color:#0d9488;"></i> Vincular Ficha Histórica con Unidad Funeraria</h3>
+                <button type="button" class="btn-close" onclick="ui.closeModal('modal-historico-vincular')">&times;</button>
+            </div>
+            <form onsubmit="historicoManager.prepareLinkConfirm(event)" style="display:flex; flex-direction:column; overflow:hidden; flex:1;">
+                <div class="modal-body" style="overflow-y:auto;">
+                    <div class="conc-legal-note" style="margin-bottom:0.85rem;">
+                        <i class="fa-solid fa-circle-info"></i>
+                        <span>La vinculación manual asocia esta ficha histórica con una unidad existente del padrón (cardinalidad N:1: varias fichas históricas pueden vincularse a una misma unidad). <strong>No</strong> crea titulares, fallecidos, ocupaciones ni concesiones, ni resuelve automáticamente inconsistencias ETL.</span>
+                    </div>
+
+                    <div class="detail-subcard" style="margin-bottom:0.9rem;">
+                        <h4 style="margin:0 0 0.55rem; font-size:0.92rem;"><i class="fa-solid fa-magnifying-glass"></i> Buscar Unidad Funeraria del Padrón Actual</h4>
+                        <div class="form-grid-2">
+                            <div class="form-group" style="margin-bottom:0.5rem;">
+                                <label for="hlink-unit-search">Número exacto (0001 o 1), código, grupo o titular:</label>
+                                <input type="text" id="hlink-unit-search" class="form-control" placeholder="Ej. 0010, P-0010, G-12, apellido..." autocomplete="off">
+                            </div>
+                            <div class="form-group" style="margin-bottom:0.5rem;">
+                                <label for="hlink-unit-categoria">Filtrar por categoría (opcional):</label>
+                                <select id="hlink-unit-categoria" class="form-control">
+                                    <option value="">Todas las categorías</option>
+                                    <option value="panteon">Panteón</option>
+                                    <option value="nicho">Nicho</option>
+                                    <option value="nichera">Nichera</option>
+                                    <option value="tumulo">Túmulo</option>
+                                    <option value="parcela">Parcela</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div id="hlink-unit-results" class="unit-pick-list"></div>
+                    </div>
+
+                    <div id="hlink-comparison-box" style="margin-bottom:0.9rem;"></div>
+
+                    <div class="form-group">
+                        <label for="hlink-motivo">Motivo de la vinculación o rectificación (obligatorio para auditoría) *:</label>
+                        <input type="text" id="hlink-motivo" class="form-control" required minlength="5" placeholder="Ej. Verificación presencial de placas y calle en Sector C1." oninput="historicoManager._resetLinkConfirm()">
+                    </div>
+                    <div class="form-group" style="margin-bottom:0.65rem;">
+                        <label for="hlink-observaciones">Observaciones administrativas (opcional):</label>
+                        <textarea id="hlink-observaciones" class="form-control" rows="2" placeholder="Referencia de expediente o relevamiento en campo..."></textarea>
+                    </div>
+
+                    <div id="hlink-confirm-box" class="hidden"></div>
+                </div>
+                <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+                    <small class="text-muted">Solo Administrador · Historial inmutable y auditoría automática.</small>
+                    <div style="display:flex; gap:0.5rem;">
+                        <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-historico-vincular')">Cancelar</button>
+                        <button type="submit" id="hlink-btn-preview" class="btn btn-outline">
+                            <i class="fa-solid fa-eye"></i> Revisar y Confirmar
+                        </button>
+                        <button type="button" id="hlink-btn-execute" class="btn btn-primary hidden" onclick="historicoManager.executeLinkUnit()">
+                            <i class="fa-solid fa-check-double"></i> Confirmar Vinculación
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.5: INCORPORAR NUEVA FOTOGRAFÍA (ADMIN / OPERADOR — FLUJO 2 FASES) -->
+    <div id="modal-foto-subir" class="modal-backdrop hidden">
+        <div class="modal-content modal-lg" style="max-width: 720px; max-height: 92vh; display:flex; flex-direction:column;">
+            <div class="modal-header">
+                <h3 id="fsub-modal-title" style="margin:0;"><i class="fa-solid fa-cloud-arrow-up" style="color:#0284c7;"></i> Incorporar Fotografía</h3>
+                <button type="button" class="btn-close" onclick="historicoManager.cancelUploadModal()">&times;</button>
+            </div>
+            <form id="form-foto-subir" onsubmit="historicoManager.submitUploadPhoto(event)" style="display:flex; flex-direction:column; overflow:hidden; flex:1;">
+                <div class="modal-body" style="overflow-y:auto;">
+                    <div class="conc-legal-note" style="margin-bottom:0.85rem;">
+                        <i class="fa-solid fa-shield-halved"></i>
+                        <span>Formatos admitidos: <strong>JPEG, PNG o WebP</strong> (verificados por contenido binario real, máximo <strong>10 MB</strong>). Se genera automáticamente una miniatura WebP optimizada conservando intacto el original en el bucket privado con nombre UUID seguro (sin datos personales ni sobrescritura).</span>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Seleccionar imagen o capturar con cámara:</label>
+                        <div style="display:flex; gap:0.65rem; flex-wrap:wrap; align-items:center;">
+                            <label class="btn btn-outline btn-sm" style="cursor:pointer; margin:0;">
+                                <i class="fa-solid fa-folder-open"></i> Elegir archivo (PC / Móvil)
+                                <input type="file" id="fsub-file-input" accept="image/jpeg,image/png,image/webp" style="display:none;">
+                            </label>
+                            <label class="btn btn-secondary btn-sm" style="cursor:pointer; margin:0;" title="Abre la cámara trasera en dispositivos móviles compatibles">
+                                <i class="fa-solid fa-camera"></i> Tomar foto con cámara
+                                <input type="file" id="fsub-camera-input" accept="image/*" capture="environment" style="display:none;">
+                            </label>
+                        </div>
+                    </div>
+
+                    <div id="fsub-preview-box" class="detail-subcard hidden" style="margin-bottom:0.85rem;"></div>
+
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label for="fsub-fecha-captura">Fecha de captura (opcional, solo si es conocida):</label>
+                            <input type="date" id="fsub-fecha-captura" class="form-control">
+                        </div>
+                        <div class="form-group" style="display:flex; align-items:flex-end; padding-bottom:0.45rem;">
+                            <label class="padron-check-label" style="margin:0;">
+                                <input type="checkbox" id="fsub-es-principal">
+                                <span>Establecer como fotografía principal</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="fsub-observaciones">Observaciones (opcional):</label>
+                        <textarea id="fsub-observaciones" class="form-control" rows="2" placeholder="Ej. Vista frontal actualizada / detalle de placa..."></textarea>
+                    </div>
+
+                    <div id="fsub-progress-box" class="detail-subcard hidden" style="margin-top:0.5rem;"></div>
+                </div>
+                <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+                    <small class="text-muted">Flujo verificado: pendiente → Storage privado → confirmación física.</small>
+                    <div style="display:flex; gap:0.5rem;">
+                        <button type="button" class="btn btn-secondary" onclick="historicoManager.cancelUploadModal()">Cancelar</button>
+                        <button type="submit" id="fsub-submit-btn" class="btn btn-primary" disabled>
+                            <i class="fa-solid fa-cloud-arrow-up"></i> Confirmar y Subir Fotografía
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.5: EDITAR METADATOS DE FOTOGRAFÍA (ADMIN / OPERADOR) -->
+    <div id="modal-foto-editar" class="modal-backdrop hidden">
+        <div class="modal-content" style="max-width: 520px;">
+            <div class="modal-header">
+                <h3 style="margin:0;"><i class="fa-solid fa-pen" style="color:#0284c7;"></i> Editar Metadatos de Fotografía</h3>
+                <button type="button" class="btn-close" onclick="ui.closeModal('modal-foto-editar')">&times;</button>
+            </div>
+            <form onsubmit="historicoManager.submitEditPhotoModal(event)">
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label for="fedit-fecha-captura">Fecha de captura (solo si es conocida):</label>
+                        <input type="date" id="fedit-fecha-captura" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label for="fedit-observaciones">Observaciones:</label>
+                        <textarea id="fedit-observaciones" class="form-control" rows="3"></textarea>
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label class="padron-check-label">
+                            <input type="checkbox" id="fedit-es-principal">
+                            <span>Marcar como fotografía principal del registro</span>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-foto-editar')">Cancelar</button>
+                    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Guardar Cambios</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- VISOR AMPLIADO DE FOTOGRAFÍA ORIGINAL PRIVADA (ZOOM + PAN + NAVEGACIÓN) -->
+    <div id="modal-foto-visor" class="visor-overlay hidden" role="dialog" aria-modal="true" aria-label="Visor de fotografía original">
+        <div class="visor-topbar">
+            <div style="display:flex; align-items:center; gap:0.65rem; min-width:0;">
+                <i class="fa-solid fa-shield-halved" style="color:#10b981;"></i>
+                <strong id="visor-title" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Fotografía original</strong>
+                <span class="tag-status blue" id="visor-counter">1 / 1</span>
+            </div>
+            <div class="visor-controls">
+                <button type="button" class="btn btn-outline btn-sm" id="visor-btn-prev" onclick="historicoManager.viewerStep(-1)" title="Fotografía anterior (←)">
+                    <i class="fa-solid fa-chevron-left"></i>
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" id="visor-btn-next" onclick="historicoManager.viewerStep(1)" title="Fotografía siguiente (→)">
+                    <i class="fa-solid fa-chevron-right"></i>
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="historicoManager.viewerZoomBy(-0.25)" title="Alejar (-)">
+                    <i class="fa-solid fa-magnifying-glass-minus"></i>
+                </button>
+                <span id="visor-zoom-label" style="min-width:52px; text-align:center; font-size:0.82rem; font-weight:700;">100 %</span>
+                <button type="button" class="btn btn-outline btn-sm" onclick="historicoManager.viewerZoomBy(0.25)" title="Acercar (+)">
+                    <i class="fa-solid fa-magnifying-glass-plus"></i>
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="historicoManager.viewerResetZoom()" title="Ajustar a pantalla (0)">
+                    <i class="fa-solid fa-compress"></i> Ajustar
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="historicoManager.retryCurrentViewerPhoto()" title="Renovar URL firmada temporal">
+                    <i class="fa-solid fa-rotate"></i>
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="historicoManager.closePhotoViewer()" title="Cerrar visor (Esc)">
+                    <i class="fa-solid fa-xmark"></i> Cerrar
+                </button>
+            </div>
+        </div>
+        <div class="visor-stage" id="visor-stage">
+            <div id="visor-loading" class="visor-status">
+                <i class="fa-solid fa-spinner fa-spin fa-2x"></i>
+                <p style="margin-top:0.65rem;">Solicitando URL firmada temporal y descargando fotografía original desde Storage privado...</p>
+            </div>
+            <div id="visor-error" class="visor-status hidden"></div>
+            <img id="visor-img" class="visor-img hidden" alt="Fotografía original ampliada" draggable="false" />
+        </div>
+        <div class="visor-footer" id="visor-meta"></div>
+    </div>
+
     <!-- SDK Oficial de Supabase v2 (sin claves privilegiadas, sin Google Sheets ni GViz) -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-    <script src="js/supabaseConfig.js?v=4.4.3"></script>
-    <script src="js/supabaseClient.js?v=4.4.3"></script>
-    <script src="js/storageService.js?v=4.4.3"></script>
-    <script src="js/auth.js?v=4.4.3"></script>
-    <script src="js/padronManager.js?v=4.4.3"></script>
-    <script src="js/fallecidosManager.js?v=4.4.3"></script>
-    <script src="js/concesionesManager.js?v=4.4.3"></script>
-    <script src="js/app.js?v=4.4.3"></script>
+    <script src="js/supabaseConfig.js?v=4.5.0"></script>
+    <script src="js/supabaseClient.js?v=4.5.0"></script>
+    <script src="js/storageService.js?v=4.5.0"></script>
+    <script src="js/auth.js?v=4.5.0"></script>
+    <script src="js/padronManager.js?v=4.5.0"></script>
+    <script src="js/fallecidosManager.js?v=4.5.0"></script>
+    <script src="js/concesionesManager.js?v=4.5.0"></script>
+    <script src="js/historicoManager.js?v=4.5.0"></script>
+    <script src="js/app.js?v=4.5.0"></script>
 </body>
 </html>

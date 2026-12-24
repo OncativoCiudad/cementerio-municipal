@@ -13,3 +13,11 @@ La Etapa 5 deberá contemplar tanto el **diseño visual** como la **usabilidad**
 5. **Unificar criterios de búsqueda, navegación y formularios:** mantener un comportamiento homogéneo de buscadores, encabezados, accesos a fichas, confirmaciones y mensajes de estado en todos los módulos.
 6. **Separar las configuraciones administrativas de las operaciones cotidianas:** ubicar parámetros de administración (como *Configuración Normativa*, gestión de usuarios y auditoría) en un espacio administrativo diferenciado de la operación diaria de ventanilla.
 7. **Mejorar la experiencia de usuario de manera integral:** optimizar flujos frecuentes del personal municipal minimizando clics innecesarios y evitando confusiones entre estados administrativos, ubicación física y ocupación.
+
+## Aportes adicionales registrados en la Etapa 4.5 (Relevamiento Histórico y Fotografías)
+
+8. **Vista dual Tabla / Galería de tarjetas en Relevamiento Histórico:** incorporar un conmutador limpio entre el listado tabular actual y una grilla visual de miniaturas WebP para recorridos fotográficos rápidos por sector C1, C2 y C3.
+9. **Gestos táctiles avanzados en el visor de fotografías:** sumar soporte nativo de *pinch-to-zoom* y deslizamiento lateral (*swipe*) en teléfonos y tablets municipales, complementando los botones y atajos de teclado ya implementados.
+10. **Separación de diagnósticos técnicos de Storage:** mover el detalle extendido de cuota y consistencia del bucket privado (`cementerio-fotos`) al futuro panel administrativo unificado, dejando en el módulo operativo solo un indicador compacto.
+11. **Comparador visual de pares SHA-256 en revisión:** ofrecer en la Etapa 5 una vista comparativa lado a lado para facilitar al administrador la revisión de los 3 pares de fotografías históricas con contenido idéntico sin alterar fuentes originales.
+

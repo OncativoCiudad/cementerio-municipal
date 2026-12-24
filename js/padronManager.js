@@ -1176,7 +1176,7 @@ class PadronManager {
             }
 
             // 2. Cargar secciones relacionadas con aislamiento de errores por sección (Promise.allSettled)
-            const [tSettled, oSettled, cSettled, incIdSettled, incOrigSettled, normSettled] = await Promise.allSettled([
+            const [tSettled, oSettled, cSettled, incIdSettled, incOrigSettled, normSettled, relHistSettled, fotosDirSettled] = await Promise.allSettled([
                 gw.execute(
                     (client) => client
                         .from('unidad_titulares')
@@ -1228,6 +1228,26 @@ class PadronManager {
                 gw.execute(
                     (client) => client.rpc('obtener_normativa_unidad', { p_unidad_id: unidadId }),
                     { dedupeKey: `detail:norm:${unidadId}`, requireAuth: true }
+                ),
+                gw.execute(
+                    (client) => client
+                        .from('relevamiento_historico')
+                        .select('id, sector_codigo, id_historico, denominacion_original, familia_titular_historico, estado_conservacion_normalizado, observaciones, requiere_revision, vinculo_unidad_verificado')
+                        .eq('unidad_funeraria_id', unidadId)
+                        .eq('vinculo_unidad_verificado', true)
+                        .order('sector_codigo', { ascending: true })
+                        .order('id_historico', { ascending: true }),
+                    { dedupeKey: `detail:relhist:${unidadId}`, requireAuth: true }
+                ),
+                gw.execute(
+                    (client) => client
+                        .from('fotografias')
+                        .select('*')
+                        .eq('unidad_funeraria_id', unidadId)
+                        .in('estado_archivo', ['disponible', 'duplicado_contenido_en_revision'])
+                        .order('es_principal', { ascending: false })
+                        .order('orden', { ascending: true }),
+                    { dedupeKey: `detail:fotosdir:${unidadId}`, requireAuth: true }
                 )
             ]);
 
@@ -1237,6 +1257,7 @@ class PadronManager {
                 titulares: null,
                 ocupaciones: null,
                 concesiones: null,
+                fotosHistorico: null,
                 inconsistencias: null,
                 auditoria: null
             };
@@ -1255,6 +1276,50 @@ class PadronManager {
 
             const normRows = normSettled.status === 'fulfilled' ? (normSettled.value?.data || []) : [];
             const normativa = Array.isArray(normRows) ? (normRows[0] || null) : normRows;
+
+            const relevamientos = relHistSettled.status === 'fulfilled'
+                ? (relHistSettled.value?.data || [])
+                : ((errors.fotosHistorico = gw.normalizeError(relHistSettled.reason).message), []);
+
+            const fotosDirectas = fotosDirSettled.status === 'fulfilled'
+                ? (fotosDirSettled.value?.data || [])
+                : ((errors.fotosHistorico = errors.fotosHistorico || gw.normalizeError(fotosDirSettled.reason).message), []);
+
+            // Si existen fichas históricas verificadas vinculadas, traer también sus fotografías activas
+            let fotosHistoricas = [];
+            if (relevamientos.length) {
+                const rIds = relevamientos.map((r) => r.id);
+                try {
+                    const fhRes = await gw.execute(
+                        (client) => client
+                            .from('fotografias')
+                            .select('*')
+                            .in('relevamiento_historico_id', rIds)
+                            .in('estado_archivo', ['disponible', 'duplicado_contenido_en_revision'])
+                            .order('es_principal', { ascending: false })
+                            .order('orden', { ascending: true }),
+                        { dedupeKey: `detail:fotoshist:${unidadId}:${rIds.length}`, requireAuth: true }
+                    );
+                    if (reqSeq !== this._detailReqSeq) return;
+                    fotosHistoricas = fhRes.data || [];
+                } catch (fhErr) {
+                    if (reqSeq !== this._detailReqSeq) return;
+                    errors.fotosHistorico = errors.fotosHistorico || gw.normalizeError(fhErr).message;
+                }
+            }
+
+            const relevById = new Map(relevamientos.map((r) => [r.id, r]));
+            const seenFotoIds = new Set();
+            const fotografias = [];
+            [...fotosDirectas, ...fotosHistoricas].forEach((f) => {
+                if (!f || !f.id || seenFotoIds.has(f.id)) return;
+                seenFotoIds.add(f.id);
+                const rRef = f.relevamiento_historico_id ? relevById.get(f.relevamiento_historico_id) : null;
+                fotografias.push({
+                    ...f,
+                    _origenLabel: rRef ? `Histórico ${rRef.sector_codigo} / ${rRef.id_historico}` : 'Fotografía directa de la unidad'
+                });
+            });
 
             // Combinar inconsistencias ETL por registro_destino_id y por (origen_planilla, origen_fila) sin duplicados
             const inconsistencias = [];
@@ -1278,7 +1343,7 @@ class PadronManager {
                 }
             }
 
-            // 3. Cargar historial completo de auditoría (unidad + titularidades + titulares + ocupaciones + fallecidos + concesiones)
+            // 3. Cargar historial completo de auditoría (unidad + titularidades + titulares + ocupaciones + fallecidos + concesiones + histórico/fotos)
             let auditoria = [];
             let auditoriaTotal = 0;
             if (canAud) {
@@ -1294,6 +1359,12 @@ class PadronManager {
                 concesiones.forEach((c) => {
                     if (c.id) relatedIds.add(String(c.id));
                 });
+                relevamientos.forEach((r) => {
+                    if (r.id) relatedIds.add(String(r.id));
+                });
+                fotografias.forEach((f) => {
+                    if (f.id) relatedIds.add(String(f.id));
+                });
 
                 const idArray = Array.from(relatedIds);
                 const audTables = [
@@ -1302,7 +1373,9 @@ class PadronManager {
                     'titulares',
                     'ocupaciones_fallecidos',
                     'fallecidos',
-                    'concesiones_alquileres'
+                    'concesiones_alquileres',
+                    'relevamiento_historico',
+                    'fotografias'
                 ];
 
                 try {
@@ -1331,12 +1404,22 @@ class PadronManager {
                 ocupaciones,
                 concesiones,
                 normativa,
+                relevamientos,
+                fotografias,
                 inconsistencias,
                 auditoria,
                 auditoriaTotal,
                 errors
             };
             this._renderUnitDetailModal();
+
+            // Hidratar miniaturas WebP de la ficha de unidad si existen fotografías asociadas
+            if (fotografias.length && bodyEl && window.historicoManager) {
+                await window.historicoManager.hydrateThumbnails(
+                    bodyEl,
+                    fotografias.map((f) => f.storage_path_miniatura || f.storage_path_original).filter(Boolean)
+                );
+            }
         } catch (err) {
             if (reqSeq !== this._detailReqSeq) return;
             const norm = window.supabaseGateway.normalizeError(err);
@@ -1437,6 +1520,9 @@ class PadronManager {
                 </button>`,
                 `<button type="button" class="detail-summary-pill ${errs.concesiones ? 'err' : ''}" onclick="padronManager.scrollDetailTo('detail-section-concesiones')">
                     <i class="fa-solid fa-file-contract"></i> Concesión: ${errs.concesiones ? 'Error' : `${d.concesiones.length} reg.`}
+                </button>`,
+                `<button type="button" class="detail-summary-pill ${errs.fotosHistorico ? 'err' : ((d.fotografias || []).length || (d.relevamientos || []).length ? 'ok' : '')}" onclick="padronManager.scrollDetailTo('detail-section-fotos-historico')">
+                    <i class="fa-regular fa-images"></i> Fotos/Histórico: ${errs.fotosHistorico ? 'Error' : `${(d.fotografias || []).length} fotos · ${(d.relevamientos || []).length} fichas`}
                 </button>`
             ];
             if (canInc) {
@@ -1818,10 +1904,99 @@ class PadronManager {
                     </div>`;
                 })()}
 
+                <!-- 5. FOTOGRAFÍAS Y RELEVAMIENTO HISTÓRICO (INTEGRACIÓN ETAPA 4.5) -->
+                ${(() => {
+                    const fotos = d.fotografias || [];
+                    const rels = d.relevamientos || [];
+                    const isAdmin = this.isAdmin();
+                    const uLabel = `${this._formatCategoriaShort(u.categoria_normalizada)} N° ${this.fmtNum(u.numero_original)}`;
+
+                    let fotosBlockHtml = '';
+                    if (errs.fotosHistorico) {
+                        fotosBlockHtml = renderSectionError('fotografías y relevamiento histórico', errs.fotosHistorico);
+                    } else if (fotos.length) {
+                        fotosBlockHtml = `<div class="photo-gallery-grid">
+                            ${fotos.map((f, idx) => {
+                                const tPath = f.storage_path_miniatura || f.storage_path_original;
+                                return `<div class="photo-card">
+                                    <div class="hist-thumb-slot photo-card-thumb" data-thumb-path="${this.esc(tPath)}" onclick="padronManager.openUnitPhotoViewer(${idx})" title="Abrir fotografía original ampliada">
+                                        <div class="hist-thumb-loading"><i class="fa-solid fa-spinner fa-spin"></i></div>
+                                        ${f.es_principal ? '<span class="photo-principal-badge"><i class="fa-solid fa-star"></i> Principal</span>' : ''}
+                                    </div>
+                                    <div class="photo-card-meta">
+                                        <div class="padron-cell-sub"><strong>${this.esc(f._origenLabel || 'Fotografía')}</strong></div>
+                                        <div class="padron-cell-sub">Captura: ${f.fecha_captura ? this.esc(this._formatDate(f.fecha_captura)) : 'Sin fecha informada'}</div>
+                                        ${f.observaciones ? `<div class="padron-cell-sub">${this.esc(f.observaciones)}</div>` : ''}
+                                        <div class="photo-card-actions">
+                                            <button type="button" class="btn btn-primary btn-sm" onclick="padronManager.openUnitPhotoViewer(${idx})">
+                                                <i class="fa-solid fa-magnifying-glass-plus"></i> Ver original
+                                            </button>
+                                            ${writable ? `<button type="button" class="btn btn-outline btn-sm" onclick="historicoManager.openEditPhotoModal('${this.esc(f.id)}')" title="Editar metadatos"><i class="fa-solid fa-pen"></i></button>` : ''}
+                                            ${isAdmin ? `<button type="button" class="btn btn-outline btn-sm" style="color:#ef4444; border-color:rgba(239,68,68,0.45);" onclick="historicoManager.openArchivePhotoModal('${this.esc(f.id)}')" title="Archivar (baja lógica)"><i class="fa-solid fa-box-archive"></i></button>` : ''}
+                                        </div>
+                                    </div>
+                                </div>`;
+                            }).join('')}
+                        </div>`;
+                    } else {
+                        fotosBlockHtml = `<div class="detail-history-box">
+                            <i class="fa-regular fa-image" style="margin-right:6px;"></i>
+                            <strong>Unidad sin fotografías vinculadas:</strong> no existen fotografías asociadas directamente ni provenientes de fichas históricas verificadas para esta unidad.
+                        </div>`;
+                    }
+
+                    const relsBlockHtml = !errs.fotosHistorico
+                        ? (rels.length
+                            ? `<div style="margin-top:0.85rem;">
+                                    <div class="text-sm" style="font-weight:600; margin-bottom:0.45rem;">Fichas históricas vinculadas y verificadas (${rels.length}):</div>
+                                    <div class="detail-list">
+                                        ${rels.map((r) => {
+                                            const fCount = fotos.filter((f) => f.relevamiento_historico_id === r.id).length;
+                                            return `<div class="detail-list-item">
+                                                <div>
+                                                    <span class="tag-status purple">${this.esc(r.sector_codigo)}</span>
+                                                    <strong style="margin-left:6px;">${this.esc(r.id_historico)}</strong>
+                                                    <span class="padron-cell-sub"> · Designación orig.: ${this.esc(r.denominacion_original || '—')}</span>
+                                                    <div class="padron-cell-sub">
+                                                        ${r.familia_titular_historico ? `Familia hist.: ${this.esc(r.familia_titular_historico)} · ` : ''}
+                                                        ${fCount > 0 ? `${fCount} ${fCount === 1 ? 'fotografía' : 'fotografías'}` : '<span style="color:#d97706;">Ficha histórica sin fotografía</span>'}
+                                                        ${r.observaciones ? ` · Obs.: ${this.esc(r.observaciones)}` : ''}
+                                                    </div>
+                                                </div>
+                                                <button type="button" class="btn btn-outline btn-sm" onclick="historicoManager.openHistoricoDetail('${this.esc(r.id)}')">
+                                                    <i class="fa-solid fa-landmark-dome"></i> Abrir Ficha Histórica
+                                                </button>
+                                            </div>`;
+                                        }).join('')}
+                                    </div>
+                               </div>`
+                            : '<div class="detail-history-box mt-2"><i class="fa-solid fa-landmark-dome" style="margin-right:5px;"></i> <strong>Fichas históricas vinculadas (0):</strong> sin vinculaciones verificadas con el relevamiento C1/C2/C3 (las asociaciones se realizan manualmente desde Relevamiento Histórico).</div>')
+                        : '';
+
+                    return `<div class="detail-section" id="detail-section-fotos-historico">
+                        <div class="detail-section-header">
+                            <h4><i class="fa-regular fa-images" style="color:#8b5cf6;"></i> Fotografías y Relevamiento Histórico (${errs.fotosHistorico ? 'Error' : `${fotos.length} fotos · ${rels.length} fichas`})</h4>
+                            ${writable ? `<button type="button" class="btn btn-primary btn-sm" onclick="historicoManager.openUploadPhotoModal({ unidadId: '${this.esc(u.id)}', contextLabel: '${this.esc(uLabel)}' })">
+                                <i class="fa-solid fa-camera"></i> Incorporar Fotografía
+                            </button>` : '<span class="text-sm text-muted">Solo lectura</span>'}
+                        </div>
+                        ${fotosBlockHtml}
+                        ${relsBlockHtml}
+                    </div>`;
+                })()}
+
                 ${renderInconsistenciasSection()}
                 ${renderAuditoriaSection()}
             `;
         }
+    }
+
+    openUnitPhotoViewer(startIndex = 0) {
+        const d = this.activeDetail;
+        if (!d || !d.fotografias?.length || !window.historicoManager) return;
+        const u = d.unidad || {};
+        const label = `${this._formatCategoriaShort(u.categoria_normalizada)} N° ${this.fmtNum(u.numero_original)}`;
+        window.historicoManager.openPhotoViewer(d.fotografias, startIndex, label);
     }
 
     /* ======================================================================

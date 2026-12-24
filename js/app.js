@@ -113,9 +113,14 @@ class AppUI {
         if (falBadge) falBadge.textContent = '—';
         const concBadge = document.getElementById('badge-concesiones-count');
         if (concBadge) concBadge.textContent = '—';
+        const histBadge = document.getElementById('badge-historico-count');
+        if (histBadge) histBadge.textContent = '—';
         const previewBox = document.getElementById('storage-test-preview');
         if (previewBox) {
             previewBox.innerHTML = '<p class="text-muted text-sm">Presioná el botón para solicitar una URL firmada temporal (miniatura WebP) desde Supabase Storage privado.</p>';
+        }
+        if (window.storageService && typeof window.storageService.clearCache === 'function') {
+            window.storageService.clearCache();
         }
         if (window.padronManager && typeof window.padronManager.resetOnLogout === 'function') {
             window.padronManager.resetOnLogout();
@@ -125,6 +130,9 @@ class AppUI {
         }
         if (window.concesionesManager && typeof window.concesionesManager.resetOnLogout === 'function') {
             window.concesionesManager.resetOnLogout();
+        }
+        if (window.historicoManager && typeof window.historicoManager.resetOnLogout === 'function') {
+            window.historicoManager.resetOnLogout();
         }
     }
 
@@ -166,6 +174,7 @@ class AppUI {
             this._setText('badge-padron-count', cUnidades.toLocaleString('es-AR'));
             this._setText('badge-fallecidos-count', cFallecidos.toLocaleString('es-AR'));
             this._setText('badge-concesiones-count', cConcesiones.toLocaleString('es-AR'));
+            this._setText('badge-historico-count', cHistorico.toLocaleString('es-AR'));
             this._setText('kpi-inconsistencias', canInc && cInc !== null ? cInc.toLocaleString('es-AR') : 'Restringido');
             this._setText('kpi-auditoria', canAud && cAud !== null ? cAud.toLocaleString('es-AR') : 'Solo Admin');
 
@@ -323,6 +332,9 @@ class AppUI {
         if (tabId === 'alquileres' && window.concesionesManager && typeof window.concesionesManager.onTabActivated === 'function') {
             window.concesionesManager.onTabActivated();
         }
+        if (tabId === 'historico' && window.historicoManager && typeof window.historicoManager.onTabActivated === 'function') {
+            window.historicoManager.onTabActivated();
+        }
     }
 
     closeModal(modalId) {
@@ -336,6 +348,9 @@ class AppUI {
     }
 
     closeModals() {
+        if (window.historicoManager && typeof window.historicoManager.closePhotoViewer === 'function') {
+            window.historicoManager.closePhotoViewer();
+        }
         document.querySelectorAll('.modal-backdrop').forEach((modal) => {
             modal.classList.add('hidden');
             modal.style.setProperty('display', 'none', 'important');
