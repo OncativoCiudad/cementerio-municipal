@@ -341,21 +341,28 @@ class PrivateStorageService {
     }
 
     /**
-     * Limpieza controlada únicamente para compensar cargas abortadas (nunca fotos confirmadas).
+     * Limpieza controlada únicamente para compensar cargas pendientes abortadas.
+     * Las políticas RLS de Storage bloquean cualquier eliminación de fotos
+     * migradas, confirmadas o archivadas; devuelve { ok, removedCount, error }
+     * para garantizar que PostgreSQL no pierda la referencia si falla la red.
      */
     async removeObjects(paths) {
-        const list = (paths || []).filter(Boolean);
-        if (!list.length) return;
+        const list = Array.from(new Set((paths || []).filter(Boolean)));
+        if (!list.length) return { ok: true, removedCount: 0, error: null };
         const bucket = this._getBucket();
         try {
-            await window.supabaseGateway.execute(
+            const res = await window.supabaseGateway.execute(
                 async (client) => client.storage.from(bucket).remove(list),
                 { requireAuth: true }
             );
             list.forEach((p) => this.invalidatePath(p));
-        } catch (_) {
-            // Si el rol Operador no tiene permiso DELETE en storage.objects,
-            // se registra sin ocultar el error original; el administrador puede auditar huérfanos.
+            const removedCount = Array.isArray(res?.data) ? res.data.length : list.length;
+            return { ok: true, removedCount, error: null };
+        } catch (err) {
+            const norm = window.supabaseGateway
+                ? window.supabaseGateway.normalizeError(err)
+                : { message: String(err?.message || err) };
+            return { ok: false, removedCount: 0, error: norm.message };
         }
     }
 }

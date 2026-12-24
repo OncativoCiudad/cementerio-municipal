@@ -32,42 +32,31 @@ CREATE POLICY pol_storage_fotos_select
     ON storage.objects FOR SELECT TO authenticated
     USING (
         bucket_id = 'cementerio-fotos'
-        AND public.is_active_user()
+        AND (SELECT public.is_active_user())
     );
 
 -- 3. Carga de nuevas fotografías y miniaturas: administrador y operador activos
+--    (endurecida en Etapa 4.5.1 vía public.puede_insertar_objeto_storage_pendiente
+--     para exigir ticket pendiente_carga previo y bloquear rutas migradas/confirmadas)
 DROP POLICY IF EXISTS pol_storage_fotos_insert ON storage.objects;
 CREATE POLICY pol_storage_fotos_insert
     ON storage.objects FOR INSERT TO authenticated
     WITH CHECK (
         bucket_id = 'cementerio-fotos'
-        AND public.has_any_role(ARRAY['administrador', 'operador']::public.enum_rol_usuario[])
+        AND (SELECT public.has_any_role(ARRAY['administrador', 'operador']::public.enum_rol_usuario[]))
         AND (
             name LIKE 'originales/%'
             OR name LIKE 'miniaturas/%'
         )
     );
 
--- 4. Actualización de metadatos/reemplazo controlado: administrador y operador activos
+-- 4. Sobrescritura/UPDATE bloqueada (Etapa 4.5.1): ningún rol puede sobrescribir objetos existentes (`upsert: true` prohibido)
 DROP POLICY IF EXISTS pol_storage_fotos_update ON storage.objects;
-CREATE POLICY pol_storage_fotos_update
-    ON storage.objects FOR UPDATE TO authenticated
-    USING (
-        bucket_id = 'cementerio-fotos'
-        AND public.has_any_role(ARRAY['administrador', 'operador']::public.enum_rol_usuario[])
-    )
-    WITH CHECK (
-        bucket_id = 'cementerio-fotos'
-        AND public.has_any_role(ARRAY['administrador', 'operador']::public.enum_rol_usuario[])
-    );
 
--- 5. Eliminación física de archivos en Storage: exclusivamente administrador
+-- 5. Eliminación física controlada (Etapa 4.5.1):
+--    Prohibida sobre originales/miniaturas migrados, confirmados o archivados lógicamente.
+--    Habilitada exclusivamente para archivos temporales en estado `pendiente_carga`
+--    (véase `database/etapa_4_5_1_revision_y_seguridad_storage.sql`).
 DROP POLICY IF EXISTS pol_storage_fotos_delete ON storage.objects;
-CREATE POLICY pol_storage_fotos_delete
-    ON storage.objects FOR DELETE TO authenticated
-    USING (
-        bucket_id = 'cementerio-fotos'
-        AND public.has_any_role(ARRAY['administrador']::public.enum_rol_usuario[])
-    );
 
 COMMIT;

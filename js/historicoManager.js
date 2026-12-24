@@ -467,17 +467,17 @@ class HistoricoManager {
     }
 
     applyQuickPreset(preset) {
+        clearTimeout(this._searchTimer);
         const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+        this.state.search = '';
         this.state.sectorCodigo = '';
         this.state.conFoto = '';
         this.state.vinculacion = '';
         this.state.soloRevision = false;
         this.state.page = 1;
-        if (preset === 'total') {
-            this.state.search = '';
-            setVal('historico-search-input', '');
-        }
-        ['historico-filter-sector', 'historico-filter-foto', 'historico-filter-vinculacion'].forEach((id) => setVal(id, ''));
+
+        ['historico-search-input', 'historico-filter-sector', 'historico-filter-foto', 'historico-filter-vinculacion']
+            .forEach((id) => setVal(id, ''));
         const revEl = document.getElementById('historico-filter-revision');
         if (revEl) revEl.checked = false;
 
@@ -1957,22 +1957,55 @@ class HistoricoManager {
         window.ui?.openModal('modal-foto-subir');
     }
 
+    async _cleanupPendingUploadContext(ctx, notifyOnError = true) {
+        if (!ctx || !ctx.pendingFotoId) return true;
+
+        // Paso 1: Eliminar primero los archivos temporales en Storage MIENTRAS la fila
+        // sigue en estado `pendiente_carga` (condición exigida por pol_storage_fotos_delete).
+        const candidatePaths = Array.from(new Set([
+            ...(ctx.uploadedPaths || []),
+            ctx.paths?.originalPath || null,
+            ctx.paths?.thumbnailPath || null
+        ].filter(Boolean)));
+
+        if (candidatePaths.length && window.storageService) {
+            const cleanRes = await window.storageService.removeObjects(candidatePaths);
+            if (!cleanRes || cleanRes.ok === false) {
+                if (notifyOnError) {
+                    window.ui?.showNotification(
+                        `No se pudieron eliminar los archivos temporales en Storage (${cleanRes?.error || 'error de red'}). Se conserva la referencia pendiente para reintentar la limpieza sin dejar archivos huérfanos.`,
+                        'warning'
+                    );
+                }
+                return false;
+            }
+            ctx.uploadedPaths = [];
+        }
+
+        // Paso 2: Solo tras confirmar Storage limpio, retirar la fila `pendiente_carga` en PostgreSQL
+        try {
+            await window.supabaseGateway.execute(
+                (client) => client.rpc('cancelar_carga_fotografia_pendiente', { p_fotografia_id: ctx.pendingFotoId }),
+                { requireAuth: true }
+            );
+            ctx.pendingFotoId = null;
+            ctx.paths = null;
+            return true;
+        } catch (err) {
+            if (notifyOnError) {
+                const norm = window.supabaseGateway.normalizeError(err);
+                window.ui?.showNotification(`No se pudo completar la cancelación pendiente: ${norm.message}`, 'warning');
+            }
+            return false;
+        }
+    }
+
     async cancelUploadModal() {
         const ctx = this._uploadContext;
-        if (ctx?.previewUrl) URL.revokeObjectURL(ctx.previewUrl);
-
-        // Compensación controlada si quedó un registro pendiente_carga abortado
         if (ctx?.pendingFotoId) {
-            try {
-                await window.supabaseGateway.execute(
-                    (client) => client.rpc('cancelar_carga_fotografia_pendiente', { p_fotografia_id: ctx.pendingFotoId }),
-                    { requireAuth: true }
-                );
-            } catch (_) { /* best effort */ }
+            await this._cleanupPendingUploadContext(ctx, true);
         }
-        if (ctx?.uploadedPaths?.length) {
-            await window.storageService.removeObjects(ctx.uploadedPaths);
-        }
+        if (ctx?.previewUrl) URL.revokeObjectURL(ctx.previewUrl);
         this._uploadContext = null;
         window.ui?.closeModal('modal-foto-subir');
     }
@@ -1980,6 +2013,11 @@ class HistoricoManager {
     async handleFileSelected(file) {
         const ctx = this._uploadContext;
         if (!ctx || !file) return;
+
+        // Si había una carga pendiente abortada anteriormente en el mismo modal, limpiarla primero en orden seguro
+        if (ctx.pendingFotoId) {
+            await this._cleanupPendingUploadContext(ctx, false);
+        }
 
         const prevBox = document.getElementById('fsub-preview-box');
         const submitBtn = document.getElementById('fsub-submit-btn');
@@ -2006,6 +2044,7 @@ class HistoricoManager {
             // Nueva selección => nueva idempotencyKey limpia
             ctx.idempotencyKey = this._genKey('foto');
             ctx.pendingFotoId = null;
+            ctx.paths = null;
             ctx.uploadedPaths = [];
 
             if (prevBox) {
