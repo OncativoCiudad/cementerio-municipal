@@ -1559,7 +1559,12 @@ class PadronManager {
                                 ${inc.origen_planilla ? ` · Origen: ${this.esc(inc.origen_planilla)} (fila ${this.esc(inc.origen_fila ?? '—')})` : ''}
                             </div>
                         </div>
-                        <span class="tag-status gray">${this.esc(inc.estado_revision || 'pendiente')}</span>
+                        <div style="display:flex; align-items:center; gap:0.45rem; flex-shrink:0;">
+                            <span class="tag-status gray">${this.esc(inc.estado_revision || 'pendiente')}</span>
+                            ${inc.id ? `<button type="button" class="btn btn-outline btn-sm" onclick="inconsistenciasManager.openInconsistenciaDetail('${this.esc(inc.id)}')" title="Abrir ficha de inconsistencia">
+                                <i class="fa-solid fa-magnifying-glass"></i> Revisar
+                            </button>` : ''}
+                        </div>
                     </div>
                 `).join('')}</div>`;
             } else {

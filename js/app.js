@@ -136,6 +136,12 @@ class AppUI {
         if (window.inicioManager && typeof window.inicioManager.resetOnLogout === 'function') {
             window.inicioManager.resetOnLogout();
         }
+        if (window.inconsistenciasManager && typeof window.inconsistenciasManager.resetOnLogout === 'function') {
+            window.inconsistenciasManager.resetOnLogout();
+        }
+        if (window.auditoriaUsuariosManager && typeof window.auditoriaUsuariosManager.resetOnLogout === 'function') {
+            window.auditoriaUsuariosManager.resetOnLogout();
+        }
     }
 
     /**
@@ -342,6 +348,12 @@ class AppUI {
         }
         if (tabId === 'historico' && window.historicoManager && typeof window.historicoManager.onTabActivated === 'function') {
             window.historicoManager.onTabActivated();
+        }
+        if (tabId === 'inconsistencias' && window.inconsistenciasManager && typeof window.inconsistenciasManager.onTabActivated === 'function') {
+            window.inconsistenciasManager.onTabActivated();
+        }
+        if (tabId === 'auditoria' && window.auditoriaUsuariosManager && typeof window.auditoriaUsuariosManager.onTabActivated === 'function') {
+            window.auditoriaUsuariosManager.onTabActivated();
         }
     }
 

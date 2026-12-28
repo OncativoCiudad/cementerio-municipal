@@ -14,7 +14,7 @@
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="css/styles.css?v=4.6.0">
+    <link rel="stylesheet" href="css/styles.css?v=4.7.0">
 </head>
 <body>
     <!-- PANTALLA DE INICIO DE SESIÓN SEGURA (SUPABASE AUTH — SIN REGISTRO PÚBLICO) -->
@@ -155,15 +155,14 @@
                         <span>Plano Interactivo</span>
                         <span class="badge">Etapa 6</span>
                     </button>
-                    <button class="nav-item" data-tab="inconsistencias" data-requires-role="operador" title="Próxima Etapa 4.7: Auditoría e inconsistencias">
+                    <button class="nav-item" data-tab="inconsistencias" data-requires-role="operador" title="Revisión y resolución auditable de inconsistencias de migración">
                         <i class="fa-solid fa-list-check"></i>
                         <span>Inconsistencias ETL</span>
-                        <span class="badge">Etapa 4.7</span>
+                        <span class="badge" id="badge-inconsistencias-count">—</span>
                     </button>
-                    <button class="nav-item" data-tab="auditoria" data-requires-role="administrador" title="Solo Administrador (Etapa 4.7)">
+                    <button class="nav-item" data-tab="auditoria" data-requires-role="administrador" title="Solo Administrador: auditoría inmutable de operaciones y gestión de usuarios">
                         <i class="fa-solid fa-file-shield"></i>
                         <span>Auditoría y Usuarios</span>
-                        <span class="badge">Etapa 4.7</span>
                     </button>
                     <button class="nav-item" onclick="auth.logout()" style="color:#ef4444; border-top: 1px solid var(--border-color); margin-top: 10px; padding-top: 12px;">
                         <i class="fa-solid fa-right-from-bracket" style="color:#ef4444;"></i>
@@ -894,19 +893,294 @@
                     </div>
                 </section>
 
+                <!-- PESTAÑA ETAPA 4.7: REVISIÓN Y RESOLUCIÓN DE INCONSISTENCIAS ETL -->
                 <section id="tab-inconsistencias" class="tab-content" style="display:none;">
-                    <div class="card text-center" style="padding:3rem;">
-                        <i class="fa-solid fa-list-check" style="font-size:2.5rem; color:#f59e0b; margin-bottom:1rem;"></i>
-                        <h3>Revisión de Inconsistencias ETL — Próxima Etapa 4.7</h3>
-                        <p class="text-muted mt-3">Acceso habilitado solo para Operador y Administrador (protegido por RLS en <code>importaciones_inconsistencias</code>). Ya podés visualizar las inconsistencias asociadas dentro de cada ficha individual.</p>
+                    <div class="section-header" style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:0.75rem;">
+                        <div>
+                            <h2 style="margin:0;"><i class="fa-solid fa-list-check" style="color:#f59e0b;"></i> Revisión de Inconsistencias ETL</h2>
+                            <p class="text-muted text-sm" style="margin:0.25rem 0 0;">Seguimiento, verificación y resolución auditable de observaciones detectadas durante la migración (sin alteración automática del padrón).</p>
+                        </div>
+                        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                            <button type="button" class="btn btn-outline btn-sm" onclick="inconsistenciasManager.loadSummary(true); inconsistenciasManager.loadList();">
+                                <i class="fa-solid fa-rotate"></i> Actualizar
+                            </button>
+                            <button type="button" id="inc-btn-export-csv" class="btn btn-outline btn-sm" onclick="inconsistenciasManager.exportCsv()" title="Exporta hasta 5.000 inconsistencias filtradas en CSV UTF-8 compatible con Excel">
+                                <i class="fa-solid fa-file-csv"></i> Exportar CSV
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="inc-summary-grid" class="mb-3"></div>
+
+                    <div class="card mb-3">
+                        <div class="padron-filters-row" style="display:grid; grid-template-columns:minmax(220px, 1.5fr) repeat(3, minmax(160px, 1fr)) auto; gap:0.6rem; align-items:end;">
+                            <div class="form-group" style="margin:0;">
+                                <label for="inc-search-input" class="text-xs text-muted">Buscar por número, código histórico, descripción o fila</label>
+                                <input type="text" id="inc-search-input" class="form-control" placeholder="Ej.: 479, 0479, HIST-0041, fecha, encabezado..." autocomplete="off">
+                            </div>
+                            <div class="form-group" style="margin:0;">
+                                <label for="inc-filter-estado" class="text-xs text-muted">Estado</label>
+                                <select id="inc-filter-estado" class="form-control">
+                                    <option value="">Todos los estados</option>
+                                    <option value="activas">Activas (Pendientes o en revisión)</option>
+                                    <option value="pendiente">Pendiente</option>
+                                    <option value="en_revision">En revisión</option>
+                                    <option value="resuelta">Resuelta</option>
+                                    <option value="descartada">Descartada</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin:0;">
+                                <label for="inc-filter-tipo" class="text-xs text-muted">Tipo de inconsistencia</label>
+                                <select id="inc-filter-tipo" class="form-control">
+                                    <option value="">Todos los tipos</option>
+                                    <option value="numero_repetido">Número de unidad repetido</option>
+                                    <option value="numero_vacio">Unidad sin número</option>
+                                    <option value="categoria_ambigua">Categoría ambigua</option>
+                                    <option value="regimen_ambiguo">Régimen ambiguo</option>
+                                    <option value="fecha_invalida">Fecha de vencimiento inválida</option>
+                                    <option value="encabezado_incrustado">Encabezado incrustado en planilla</option>
+                                    <option value="fallecido_texto_ambiguo">Fallecido en texto ambiguo</option>
+                                    <option value="columna_sin_encabezado">Columna sin encabezado</option>
+                                    <option value="foto_faltante">Ficha histórica sin fotografía</option>
+                                    <option value="foto_contenido_duplicado">Fotografía con SHA-256 duplicado</option>
+                                    <option value="otro">Otra observación (ej. nicho sin grupo)</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin:0;">
+                                <label for="inc-filter-modulo" class="text-xs text-muted">Módulo afectado</label>
+                                <select id="inc-filter-modulo" class="form-control">
+                                    <option value="">Todos los módulos</option>
+                                    <option value="padron">Padrón general (incl. sin entidad)</option>
+                                    <option value="historico">Relevamiento Histórico C1–C3</option>
+                                    <option value="sin_entidad">Sin entidad vinculada</option>
+                                </select>
+                            </div>
+                            <button type="button" class="btn btn-outline btn-sm" onclick="inconsistenciasManager.clearFilters()" title="Limpiar filtros">
+                                <i class="fa-solid fa-eraser"></i> Limpiar
+                            </button>
+                        </div>
+
+                        <details id="inc-advanced-filters" class="secondary-filters-details">
+                            <summary><i class="fa-solid fa-sliders"></i> Filtros secundarios (planilla de origen, sector, grupo)</summary>
+                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:0.65rem;">
+                                <div class="form-group" style="margin:0;">
+                                    <label for="inc-filter-planilla" class="text-xs text-muted">Planilla de origen</label>
+                                    <select id="inc-filter-planilla" class="form-control">
+                                        <option value="">Todas las planillas</option>
+                                    </select>
+                                </div>
+                                <div class="form-group" style="margin:0;">
+                                    <label for="inc-filter-sector" class="text-xs text-muted">Sector</label>
+                                    <select id="inc-filter-sector" class="form-control">
+                                        <option value="">Todos los sectores</option>
+                                    </select>
+                                </div>
+                                <div class="form-group" style="margin:0;">
+                                    <label for="inc-filter-grupo" class="text-xs text-muted">Grupo / Galería</label>
+                                    <select id="inc-filter-grupo" class="form-control">
+                                        <option value="">Todos los grupos</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </details>
+
+                        <div id="inc-active-filters" style="margin-top:0.55rem;"></div>
+                    </div>
+
+                    <div class="card">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;">
+                            <strong id="inc-results-meta" class="text-sm">Consultando...</strong>
+                            <div style="display:flex; align-items:center; gap:0.45rem;">
+                                <label for="inc-page-size" class="text-xs text-muted" style="margin:0;">Por página:</label>
+                                <select id="inc-page-size" class="form-control" style="width:auto; padding:4px 8px; font-size:0.84rem;">
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                    <option value="100">100</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Estado / Sev.</th>
+                                        <th>Tipo de Inconsistencia</th>
+                                        <th>Registro Relacionado</th>
+                                        <th>Origen</th>
+                                        <th>Descripción</th>
+                                        <th>Acción</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="inc-table-body"></tbody>
+                            </table>
+                        </div>
+                        <div id="inc-pagination" class="pagination-bar" style="margin-top:0.85rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;"></div>
                     </div>
                 </section>
 
+                <!-- PESTAÑA ETAPA 4.7: AUDITORÍA INMUTABLE Y GESTIÓN DE USUARIOS (EXCLUSIVO ADMINISTRADOR) -->
                 <section id="tab-auditoria" class="tab-content" style="display:none;">
-                    <div class="card text-center" style="padding:3rem;">
-                        <i class="fa-solid fa-file-shield" style="font-size:2.5rem; color:#10b981; margin-bottom:1rem;"></i>
-                        <h3>Auditoría Inmutable y Administración de Usuarios — Próxima Etapa 4.7</h3>
-                        <p class="text-muted mt-3">Acceso restringido exclusivamente al rol <code>administrador</code> mediante políticas RLS sobre <code>auditoria_operaciones</code> y <code>usuarios_perfiles</code>. Ya podés ver el historial de modificaciones dentro de cada ficha individual.</p>
+                    <div class="section-header" style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:0.75rem;">
+                        <div>
+                            <h2 style="margin:0;"><i class="fa-solid fa-file-shield" style="color:#10b981;"></i> Auditoría Inmutable y Gestión de Usuarios</h2>
+                            <p class="text-muted text-sm" style="margin:0.25rem 0 0;">Acceso exclusivo del rol Administrador · Trazabilidad inviolable de PostgreSQL y control de perfiles municipales.</p>
+                        </div>
+                    </div>
+
+                    <div class="admin-subtabs" role="tablist">
+                        <button type="button" id="subtab-btn-auditoria" class="admin-subtab-btn active" onclick="auditoriaUsuariosManager.switchSubTab('auditoria')">
+                            <i class="fa-solid fa-clipboard-list"></i> Auditoría de Operaciones
+                        </button>
+                        <button type="button" id="subtab-btn-usuarios" class="admin-subtab-btn" onclick="auditoriaUsuariosManager.switchSubTab('usuarios')">
+                            <i class="fa-solid fa-users-gear"></i> Gestión de Usuarios
+                        </button>
+                    </div>
+
+                    <!-- SUB-VISTA 1: AUDITORÍA DE OPERACIONES -->
+                    <div id="subtab-auditoria-panel">
+                        <div id="aud-summary-grid" class="mb-3"></div>
+
+                        <div class="card mb-3">
+                            <div style="display:grid; grid-template-columns:minmax(220px, 1.4fr) repeat(3, minmax(150px, 1fr)) auto auto; gap:0.6rem; align-items:end;">
+                                <div class="form-group" style="margin:0;">
+                                    <label for="aud-search-input" class="text-xs text-muted">Buscar por ID registro, campo, usuario o contexto</label>
+                                    <input type="text" id="aud-search-input" class="form-control" placeholder="Ej.: UUID, contexto, tabla, campo..." autocomplete="off">
+                                </div>
+                                <div class="form-group" style="margin:0;">
+                                    <label for="aud-filter-origen" class="text-xs text-muted">Origen del evento</label>
+                                    <select id="aud-filter-origen" class="form-control">
+                                        <option value="">Todos los orígenes</option>
+                                        <option value="usuario">Operaciones de usuarios</option>
+                                        <option value="migracion">Migración ETL</option>
+                                        <option value="sistema">Sistema</option>
+                                    </select>
+                                </div>
+                                <div class="form-group" style="margin:0;">
+                                    <label for="aud-filter-tabla" class="text-xs text-muted">Módulo / Tabla</label>
+                                    <select id="aud-filter-tabla" class="form-control">
+                                        <option value="">Todos los módulos</option>
+                                    </select>
+                                </div>
+                                <div class="form-group" style="margin:0;">
+                                    <label for="aud-filter-op" class="text-xs text-muted">Operación</label>
+                                    <select id="aud-filter-op" class="form-control">
+                                        <option value="">Todas</option>
+                                        <option value="INSERT">Alta (INSERT)</option>
+                                        <option value="UPDATE">Modificación (UPDATE)</option>
+                                        <option value="DELETE">Baja (DELETE)</option>
+                                    </select>
+                                </div>
+                                <button type="button" class="btn btn-outline btn-sm" onclick="auditoriaUsuariosManager.clearAuditFilters()">
+                                    <i class="fa-solid fa-eraser"></i> Limpiar
+                                </button>
+                                <button type="button" id="aud-btn-export-csv" class="btn btn-outline btn-sm" onclick="auditoriaUsuariosManager.exportAuditCsv()" title="Exportar hasta 5.000 eventos filtrados a CSV UTF-8">
+                                    <i class="fa-solid fa-file-csv"></i> CSV
+                                </button>
+                            </div>
+
+                            <details id="aud-advanced-filters" class="secondary-filters-details">
+                                <summary><i class="fa-solid fa-sliders"></i> Filtros secundarios (usuario responsable y rango de fechas en horario Argentina)</summary>
+                                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:0.65rem;">
+                                    <div class="form-group" style="margin:0;">
+                                        <label for="aud-filter-usuario" class="text-xs text-muted">Usuario responsable</label>
+                                        <select id="aud-filter-usuario" class="form-control">
+                                            <option value="">Todos los usuarios</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group" style="margin:0;">
+                                        <label for="aud-filter-desde" class="text-xs text-muted">Fecha desde (AR)</label>
+                                        <input type="date" id="aud-filter-desde" class="form-control">
+                                    </div>
+                                    <div class="form-group" style="margin:0;">
+                                        <label for="aud-filter-hasta" class="text-xs text-muted">Fecha hasta (AR)</label>
+                                        <input type="date" id="aud-filter-hasta" class="form-control">
+                                    </div>
+                                </div>
+                            </details>
+
+                            <div id="aud-active-filters" style="margin-top:0.55rem;"></div>
+                        </div>
+
+                        <div class="card">
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;">
+                                <strong id="aud-results-meta" class="text-sm">Consultando...</strong>
+                                <div style="display:flex; align-items:center; gap:0.45rem;">
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="auditoriaUsuariosManager.loadAuditSummary(true); auditoriaUsuariosManager.loadAuditList();">
+                                        <i class="fa-solid fa-rotate"></i> Actualizar
+                                    </button>
+                                    <label for="aud-page-size" class="text-xs text-muted" style="margin:0;">Por página:</label>
+                                    <select id="aud-page-size" class="form-control" style="width:auto; padding:4px 8px; font-size:0.84rem;">
+                                        <option value="25">25</option>
+                                        <option value="50">50</option>
+                                        <option value="100">100</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Fecha y Hora (AR)</th>
+                                            <th>Responsable / Origen</th>
+                                            <th>Módulo / Entidad</th>
+                                            <th>Operación</th>
+                                            <th>Registro</th>
+                                            <th>Descripción</th>
+                                            <th>Detalle</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="aud-table-body"></tbody>
+                                </table>
+                            </div>
+                            <div id="aud-pagination" class="pagination-bar" style="margin-top:0.85rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;"></div>
+                        </div>
+                    </div>
+
+                    <!-- SUB-VISTA 2: GESTIÓN DE USUARIOS Y PERMISOS -->
+                    <div id="subtab-usuarios-panel" style="display:none;">
+                        <div class="card mb-3">
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;">
+                                <div>
+                                    <h3 style="margin:0; font-size:1.05rem;"><i class="fa-solid fa-users"></i> Perfiles Municipales Registrados</h3>
+                                    <small id="usr-summary-meta" class="text-muted">Consultando...</small>
+                                </div>
+                                <button type="button" class="btn btn-outline btn-sm" onclick="auditoriaUsuariosManager.loadUsers(true)">
+                                    <i class="fa-solid fa-rotate"></i> Actualizar usuarios
+                                </button>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Nombre completo</th>
+                                            <th>Correo electrónico</th>
+                                            <th>Rol</th>
+                                            <th>Estado</th>
+                                            <th>Alta y último acceso (AR)</th>
+                                            <th>Acciones</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="usr-table-body"></tbody>
+                                </table>
+                            </div>
+                            <p class="text-xs text-muted" style="margin:0.75rem 0 0;">
+                                <i class="fa-solid fa-shield-halved" style="color:#10b981;"></i>
+                                <strong>Reglas de seguridad activas en PostgreSQL:</strong> nunca se muestran ni consultan contraseñas; no se eliminan perfiles físicamente (se desactivan para preservar auditoría); el sistema bloquea de forma atómica desactivar o degradar al último administrador activo; los cambios de rol o desactivación tienen efecto inmediato sobre las consultas RLS.
+                            </p>
+                        </div>
+
+                        <div class="card">
+                            <h3 style="margin:0 0 0.5rem; font-size:1.02rem;"><i class="fa-solid fa-user-plus" style="color:#0284c7;"></i> Alta e Invitación Segura de Nuevos Usuarios (Supabase Auth)</h3>
+                            <p class="text-sm text-muted" style="margin:0 0 0.75rem;">
+                                Por seguridad, esta aplicación publicada en GitHub Pages no incluye claves privilegiadas (<code>service_role</code>) y el registro público permanece deshabilitado.
+                                Para incorporar un nuevo agente municipal:
+                            </p>
+                            <ol class="text-sm text-muted" style="margin:0 0 0.9rem; padding-left:1.35rem; line-height:1.55;">
+                                <li>Ingresá a <strong>Supabase Dashboard → Authentication → Users</strong> y utilizá <em>Invite user</em> (o <em>Add user</em>) con su correo institucional.</li>
+                                <li>Una vez creada o invitada la cuenta en Auth, presioná <strong>Actualizar usuarios</strong>: aparecerá automáticamente en el listado inferior para asignarle su nombre completo y rol (<code>Consulta</code>, <code>Operador</code> o <code>Administrador</code>) con auditoría registrada.</li>
+                            </ol>
+                            <div id="usr-unlinked-box"></div>
+                        </div>
                     </div>
                 </section>
             </main>
@@ -2254,17 +2528,150 @@
         <div class="visor-footer" id="visor-meta"></div>
     </div>
 
+    <!-- MODAL ETAPA 4.7: FICHA DE INCONSISTENCIA ETL -->
+    <div id="modal-inconsistencia-detalle" class="modal-backdrop hidden">
+        <div class="modal-content modal-lg" style="max-width: 840px; max-height: 92vh; display:flex; flex-direction:column;">
+            <div class="modal-header">
+                <h3 id="inc-detalle-title" style="margin:0;"><i class="fa-solid fa-list-check"></i> Ficha de Inconsistencia</h3>
+                <button class="btn-close" onclick="ui.closeModal('modal-inconsistencia-detalle')">&times;</button>
+            </div>
+            <div id="inc-detalle-body" class="modal-body" style="overflow-y:auto;"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-inconsistencia-detalle')">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.7: DETALLE DE EVENTO DE AUDITORÍA -->
+    <div id="modal-auditoria-detalle" class="modal-backdrop hidden">
+        <div class="modal-content modal-lg" style="max-width: 880px; max-height: 92vh; display:flex; flex-direction:column;">
+            <div class="modal-header">
+                <h3 id="aud-detalle-title" style="margin:0;"><i class="fa-solid fa-file-shield"></i> Detalle de Evento de Auditoría</h3>
+                <button class="btn-close" onclick="ui.closeModal('modal-auditoria-detalle')">&times;</button>
+            </div>
+            <div id="aud-detalle-body" class="modal-body" style="overflow-y:auto;"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-auditoria-detalle')">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.7: GESTIONAR PERFIL Y ROL DE USUARIO (SOLO ADMINISTRADOR) -->
+    <div id="modal-usuario-editar" class="modal-backdrop hidden">
+        <div class="modal-content" style="max-width: 540px; max-height: 90vh; display:flex; flex-direction:column;">
+            <div class="modal-header">
+                <h3 style="margin:0;"><i class="fa-solid fa-user-pen"></i> Gestionar Usuario Municipal</h3>
+                <button class="btn-close" onclick="ui.closeModal('modal-usuario-editar')">&times;</button>
+            </div>
+            <form onsubmit="auditoriaUsuariosManager.onEditUserSubmit(event)" style="display:flex; flex-direction:column; overflow:hidden;">
+                <div class="modal-body" style="overflow-y:auto;">
+                    <div id="uedit-last-admin-warn" class="detail-error-box hidden" style="margin-bottom:0.85rem; background:rgba(245,158,11,0.12); border-color:rgba(245,158,11,0.45); color:var(--text-main);">
+                        <span><i class="fa-solid fa-shield-halved" style="color:#f59e0b;"></i> <strong>Último administrador activo:</strong> PostgreSQL bloqueará desactivar o cambiar el rol de esta cuenta mientras no exista otro administrador activo.</span>
+                    </div>
+                    <div class="form-group">
+                        <label>Correo electrónico (cuenta Supabase Auth):</label>
+                        <div><strong id="uedit-email">—</strong></div>
+                    </div>
+                    <div class="form-group">
+                        <label for="uedit-nombre">Nombre completo *:</label>
+                        <input type="text" id="uedit-nombre" class="form-control" required minlength="3">
+                    </div>
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label for="uedit-rol">Rol asignado *:</label>
+                            <select id="uedit-rol" class="form-control" required>
+                                <option value="administrador">Administrador</option>
+                                <option value="operador">Operador</option>
+                                <option value="consulta">Consulta (solo lectura)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="uedit-activo">Estado de acceso *:</label>
+                            <select id="uedit-activo" class="form-control" required>
+                                <option value="true">Activo</option>
+                                <option value="false">Inactivo (bloquea acceso RLS inmediatamente)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="uedit-motivo">Motivo de la modificación (obligatorio para cambio de rol o estado):</label>
+                        <textarea id="uedit-motivo" class="form-control" rows="2" placeholder="Ej. Asignación de funciones operativas / Baja por traslado de área..."></textarea>
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label class="padron-check-label">
+                            <input type="checkbox" id="uedit-confirm-sensitive">
+                            <span>Confirmo que verifiqué el rol y estado elegidos (los permisos RLS se aplican de inmediato).</span>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-usuario-editar')">Cancelar</button>
+                    <button type="submit" id="uedit-submit-btn" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Guardar Cambios</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL ETAPA 4.7: HABILITAR PERFIL PARA CUENTA EXISTENTE EN SUPABASE AUTH -->
+    <div id="modal-usuario-vincular" class="modal-backdrop hidden">
+        <div class="modal-content" style="max-width: 520px; max-height: 90vh; display:flex; flex-direction:column;">
+            <div class="modal-header">
+                <h3 style="margin:0;"><i class="fa-solid fa-user-check"></i> Habilitar Perfil Municipal</h3>
+                <button class="btn-close" onclick="ui.closeModal('modal-usuario-vincular')">&times;</button>
+            </div>
+            <form onsubmit="auditoriaUsuariosManager.onLinkAuthUserSubmit(event)" style="display:flex; flex-direction:column; overflow:hidden;">
+                <div class="modal-body" style="overflow-y:auto;">
+                    <div class="form-group">
+                        <label>Cuenta Supabase Auth detectada:</label>
+                        <div><strong id="ulink-email">—</strong></div>
+                    </div>
+                    <div class="form-group">
+                        <label for="ulink-nombre">Nombre y apellido del agente *:</label>
+                        <input type="text" id="ulink-nombre" class="form-control" required minlength="3" placeholder="Apellido y Nombre">
+                    </div>
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label for="ulink-rol">Rol inicial *:</label>
+                            <select id="ulink-rol" class="form-control" required>
+                                <option value="consulta">Consulta (solo lectura)</option>
+                                <option value="operador">Operador</option>
+                                <option value="administrador">Administrador</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="ulink-activo">Estado inicial *:</label>
+                            <select id="ulink-activo" class="form-control" required>
+                                <option value="true">Activo</option>
+                                <option value="false">Inactivo</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label for="ulink-motivo">Motivo / Referencia administrativa:</label>
+                        <input type="text" id="ulink-motivo" class="form-control" placeholder="Ej. Incorporación de agente de ventanilla">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="ui.closeModal('modal-usuario-vincular')">Cancelar</button>
+                    <button type="submit" id="ulink-submit-btn" class="btn btn-primary"><i class="fa-solid fa-user-check"></i> Habilitar Perfil</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- SDK Oficial de Supabase v2 (sin claves privilegiadas, sin Google Sheets ni GViz) -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-    <script src="js/supabaseConfig.js?v=4.6.0"></script>
-    <script src="js/supabaseClient.js?v=4.6.0"></script>
-    <script src="js/storageService.js?v=4.6.0"></script>
-    <script src="js/auth.js?v=4.6.0"></script>
-    <script src="js/padronManager.js?v=4.6.0"></script>
-    <script src="js/fallecidosManager.js?v=4.6.0"></script>
-    <script src="js/concesionesManager.js?v=4.6.0"></script>
-    <script src="js/historicoManager.js?v=4.6.0"></script>
-    <script src="js/inicioManager.js?v=4.6.0"></script>
-    <script src="js/app.js?v=4.6.0"></script>
+    <script src="js/supabaseConfig.js?v=4.7.0"></script>
+    <script src="js/supabaseClient.js?v=4.7.0"></script>
+    <script src="js/storageService.js?v=4.7.0"></script>
+    <script src="js/auth.js?v=4.7.0"></script>
+    <script src="js/padronManager.js?v=4.7.0"></script>
+    <script src="js/fallecidosManager.js?v=4.7.0"></script>
+    <script src="js/concesionesManager.js?v=4.7.0"></script>
+    <script src="js/historicoManager.js?v=4.7.0"></script>
+    <script src="js/inconsistenciasManager.js?v=4.7.0"></script>
+    <script src="js/auditoriaUsuariosManager.js?v=4.7.0"></script>
+    <script src="js/inicioManager.js?v=4.7.0"></script>
+    <script src="js/app.js?v=4.7.0"></script>
 </body>
 </html>

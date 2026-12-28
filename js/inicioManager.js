@@ -298,6 +298,9 @@ class InicioManager {
         setTxt('badge-fallecidos-count', s.total_fallecidos);
         setTxt('badge-concesiones-count', s.total_concesiones);
         setTxt('badge-historico-count', s.total_fichas_historicas);
+        if (s.puede_ver_inconsistencias && s.inconsistencias_pendientes_total !== null && s.inconsistencias_pendientes_total !== undefined) {
+            setTxt('badge-inconsistencias-count', s.inconsistencias_pendientes_total);
+        }
         setTxt('stat-unidades', s.total_unidades);
         setTxt('stat-fotos', s.total_fotografias_activas);
     }
@@ -406,9 +409,9 @@ class InicioManager {
                 <button type="button" class="inicio-attn-card" id="inicio-attn-inconsistencias" style="--attn-accent:#f59e0b;" onclick="inicioManager.openAttentionTarget('inconsistencias')">
                     <div class="inicio-attn-head">
                         <span class="inicio-attn-title"><i class="fa-solid fa-list-check" style="color:#f59e0b;"></i> Inconsistencias administrativas pendientes</span>
-                        <span class="inicio-attn-val" style="color:#f59e0b;">${this.fmtInt(s.inconsistencias_pendientes_padron)}</span>
+                        <span class="inicio-attn-val" style="color:#f59e0b;">${this.fmtInt(s.inconsistencias_pendientes_total)}</span>
                     </div>
-                    <div class="inicio-attn-sub">Observaciones ETL del padrón (${this.fmtInt(s.inconsistencias_pendientes_total)} totales incl. las ${this.fmtInt(s.fichas_historicas_revision)} históricas). Ver registros en revisión →</div>
+                    <div class="inicio-attn-sub">${this.fmtInt(s.inconsistencias_pendientes_padron)} del padrón (${this.fmtInt(s.unidades_con_inconsistencias_activas)} unidades distintas) + ${this.fmtInt(s.fichas_historicas_revision)} históricas. Abrir panel →</div>
                 </button>
             `
             : '';
@@ -452,7 +455,7 @@ class InicioManager {
             <p class="text-sm text-muted" style="margin:0.75rem 0 0;">
                 <i class="fa-solid fa-circle-info"></i>
                 <strong>Aclaración operativa:</strong> los alquileres vencidos y próximos a vencer (30 días) son conjuntos separados y excluyen siempre concesiones perpetuas y Grupo 28.
-                Los nichos sin grupo asignado y las fichas históricas en revisión pueden superponerse con las inconsistencias administrativas pendientes${showInc ? ' (se muestran diferenciadas para evitar conteos duplicados)' : ''}.
+                Los nichos sin grupo asignado y las fichas históricas en revisión pueden superponerse con las inconsistencias administrativas pendientes${showInc ? ' (se muestran diferenciando registros individuales de entidades afectadas para evitar conteos duplicados)' : ''}.
             </p>
         `;
     }
@@ -504,13 +507,21 @@ class InicioManager {
                 id: 'quick-inconsistencias',
                 icon: 'fa-list-check',
                 color: '#f59e0b',
-                title: 'Registros con Inconsistencias',
-                desc: 'Unidades marcadas para revisión administrativa',
+                title: 'Inconsistencias ETL',
+                desc: 'Panel de revisión, seguimiento y resolución auditable',
                 action: "inicioManager.openAttentionTarget('inconsistencias')"
             });
         }
 
         if (isAdmin) {
+            links.push({
+                id: 'quick-auditoria',
+                icon: 'fa-file-shield',
+                color: '#10b981',
+                title: 'Auditoría y Usuarios',
+                desc: 'Registro inmutable de operaciones y roles municipales',
+                action: "inicioManager.openModuleClean('auditoria')"
+            });
             links.push({
                 id: 'quick-normativa',
                 icon: 'fa-scale-balanced',
@@ -593,6 +604,18 @@ class InicioManager {
                 window.historicoManager.bindEvents();
                 window.historicoManager.clearFilters();
             }
+            return;
+        }
+        if (target === 'auditoria') {
+            if (!this.isAdmin()) {
+                window.ui?.showNotification('Acceso restringido: solo el rol Administrador puede acceder a Auditoría y Usuarios.', 'error');
+                return;
+            }
+            window.ui?.switchTab('auditoria');
+            if (window.auditoriaUsuariosManager) {
+                window.auditoriaUsuariosManager.bindEvents();
+                window.auditoriaUsuariosManager.clearAuditFilters();
+            }
         }
     }
 
@@ -622,15 +645,10 @@ class InicioManager {
                 window.ui?.showNotification('Acceso restringido: requiere rol Operador o Administrador.', 'error');
                 return;
             }
-            window.ui?.switchTab('panteones');
-            if (window.padronManager) {
-                window.padronManager.bindEvents();
-                window.padronManager.clearFilters();
-                const revEl = document.getElementById('padron-filter-revision');
-                if (revEl) revEl.checked = true;
-                window.padronManager.state.soloRevision = true;
-                window.padronManager.state.page = 1;
-                window.padronManager.refreshView();
+            window.ui?.switchTab('inconsistencias');
+            if (window.inconsistenciasManager) {
+                window.inconsistenciasManager.bindEvents();
+                window.inconsistenciasManager.applyQuickPreset('activas');
             }
         }
     }

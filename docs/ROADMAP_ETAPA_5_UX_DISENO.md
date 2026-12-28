@@ -27,3 +27,7 @@ La Etapa 5 deberá contemplar tanto el **diseño visual** como la **usabilidad**
 13. **Jerarquía visual renovada para la Página de Inicio:** en la Etapa 5, aplicar tipografía, grilla de métricas y tarjetas de atención con mayor respiro visual, separación clara entre acciones frecuentes y herramientas administrativas, y vistas compactas en pantallas móviles.
 14. **Bandeja unificada de atención administrativa (post-Etapa 4.7):** integrar los avisos de inconsistencias y auditoría directamente con el módulo de Auditoría e Inconsistencias una vez completada la Etapa 4.7.
 
+## Aportes adicionales registrados en la Etapa 4.7 (Auditoría, Inconsistencias y Gestión de Usuarios)
+
+15. **Espacio administrativo dedicado (Etapa 5):** agrupar *Configuración Normativa*, *Auditoría de Operaciones*, *Gestión de Usuarios* y *Estado y Seguridad* en un bloque administrativo diferenciado del menú operativo diario de ventanilla.
+16. **Invitación directa de usuarios desde la aplicación (opcional con Edge Function):** cuando se disponga de despliegue administrado de Supabase Edge Functions (`supabase functions deploy`), incorporar una Edge Function verificada por JWT + rol `administrador` para emitir invitaciones por correo sin requerir ingresar al Supabase Dashboard, manteniendo el flujo actual de habilitación de perfil como respaldo.
